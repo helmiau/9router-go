@@ -1,5 +1,12 @@
 // 9router-go Service Worker
-const CACHE_NAME = '9router-go-static-v2'
+// The cache is keyed by the version in the registration URL, so an upgrade
+// lands in a new cache and the previous one is dropped on activate. A fixed
+// name would keep serving the old bundle beside a new shell, which is the
+// stale-dashboard bug this replaces.
+const registrationVersion = new URL(self.location.href).searchParams.get('v')
+const CACHE_NAME = registrationVersion
+  ? `9router-go-static-${registrationVersion}`
+  : '9router-go-static-v2'
 
 self.addEventListener('install', () => {
   self.skipWaiting()
@@ -37,20 +44,34 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first passthrough for app shell and assets
   event.respondWith(
-    fetch(event.request).catch(async () => {
-      const cached = await caches.match(event.request)
-      if (cached) return cached
-      // If navigating offline, return cached index
-      if (event.request.mode === 'navigate') {
-        const indexCached = await caches.match('/')
-        if (indexCached) return indexCached
-      }
-      return new Response('Network error or server daemon offline', {
-        status: 503,
-        statusText: 'Service Unavailable',
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    fetch(event.request)
+      .then(async (response) => {
+        // Only cache complete, same-origin GETs. A partial or opaque response
+        // would answer offline with a half asset, and the gateway is the only
+        // origin this dashboard ever loads from.
+        if (response.ok && url.origin === self.location.origin) {
+          const cache = await caches.open(CACHE_NAME)
+          await cache.put(event.request, response.clone())
+        }
+        return response
       })
-    })
+      .catch(async () => {
+        // `ignoreSearch` is what makes the fallback work at all: the app shell
+        // is requested with the version query this file is registered under,
+        // and a strict match would never find the entry it stored.
+        const cached = await caches.match(event.request, { ignoreSearch: true })
+        if (cached) return cached
+        // If navigating offline, return cached index
+        if (event.request.mode === 'navigate') {
+          const indexCached = await caches.match('/', { ignoreSearch: true })
+          if (indexCached) return indexCached
+        }
+        return new Response('Network error or server daemon offline', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        })
+      })
   )
 })
 

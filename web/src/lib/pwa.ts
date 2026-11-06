@@ -25,8 +25,17 @@ export function registerServiceWorker() {
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
+      // The query string is the only version marker the service worker's own
+      // file can carry, because `register()` resolves it against the script
+      // URL: `/sw.js?v=<version>` is a distinct registration, so a new build
+      // replaces the previous one instead of leaving it serving stale assets
+      // beside the new shell. The parameter must carry an explicit `=`: a
+      // bare `?9router-go-<version>` is parsed as one key with no value, so
+      // `searchParams.get()` finds nothing and the worker falls back to the
+      // fixed cache name.
+      const swVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : ''
       navigator.serviceWorker
-        .register('/sw.js')
+        .register(`/sw.js?v=${swVersion}`)
         .then((reg) => {
           // Listen for updates
           reg.onupdatefound = () => {
