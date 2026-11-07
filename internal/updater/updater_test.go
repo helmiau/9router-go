@@ -797,3 +797,75 @@ func TestCheckUpdate_UpToDateManifestNeedsNoDigest(t *testing.T) {
 		t.Errorf("Source = %q, want manifest", info.Source)
 	}
 }
+
+// TestResolveSelfUpdateTargetStagesFromBundled pins the Android path: the
+// running binary lives on a read-only mount and cannot be replaced, so the
+// writable copy in the data dir is what an update writes to. On a fresh
+// install that copy does not exist yet, and staging it from the bundled
+// binary is what makes the first update possible.
+func TestResolveSelfUpdateTargetStagesFromBundled(t *testing.T) {
+	if runtime.GOOS != "android" {
+		t.Skip("resolveSelfUpdateTarget is a no-op off android")
+	}
+	dataDir := t.TempDir()
+	t.Setenv("DATA_DIR", dataDir)
+	bundledDir := t.TempDir()
+	bundled := filepath.Join(bundledDir, "lib9router.so")
+	if err := os.WriteFile(bundled, []byte("BUNDLED_BINARY"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previousExec := selfExecutable
+	selfExecutable = func() (string, error) { return bundled, nil }
+	t.Cleanup(func() { selfExecutable = previousExec })
+
+	target := selfUpdateTarget()
+	want := filepath.Join(dataDir, "bin", "lib9router.so")
+	if target != want {
+		t.Fatalf("selfUpdateTarget() = %q, want %q", target, want)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read staged binary: %v", err)
+	}
+	if string(got) != "BUNDLED_BINARY" {
+		t.Errorf("staged binary = %q, want the bundled one", got)
+	}
+}
+
+// TestResolveSelfUpdateTargetKeepsExistingCopy pins that an already-updated
+// binary is not replaced by the bundled one: the data-dir copy is what the
+// app starts from, and overwriting it on every update would undo the last one.
+func TestResolveSelfUpdateTargetKeepsExistingCopy(t *testing.T) {
+	if runtime.GOOS != "android" {
+		t.Skip("resolveSelfUpdateTarget is a no-op off android")
+	}
+	dataDir := t.TempDir()
+	t.Setenv("DATA_DIR", dataDir)
+	binDir := filepath.Join(dataDir, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(binDir, "lib9router.so")
+	if err := os.WriteFile(existing, []byte("UPDATED_BINARY"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bundledDir := t.TempDir()
+	bundled := filepath.Join(bundledDir, "lib9router.so")
+	if err := os.WriteFile(bundled, []byte("BUNDLED_BINARY"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	previousExec := selfExecutable
+	selfExecutable = func() (string, error) { return bundled, nil }
+	t.Cleanup(func() { selfExecutable = previousExec })
+
+	if got := selfUpdateTarget(); got != existing {
+		t.Fatalf("selfUpdateTarget() = %q, want the existing copy %q", got, existing)
+	}
+	got, err := os.ReadFile(existing)
+	if err != nil {
+		t.Fatalf("read existing binary: %v", err)
+	}
+	if string(got) != "UPDATED_BINARY" {
+		t.Errorf("existing binary = %q, want it left untouched", got)
+	}
+}

@@ -17,6 +17,7 @@ import (
 
 	"9router/proxy/internal/app"
 	"9router/proxy/internal/daemon"
+	"9router/proxy/internal/netx"
 	"9router/proxy/internal/shutdown"
 	"9router/proxy/internal/updater"
 )
@@ -31,6 +32,14 @@ func binaryName() string {
 }
 
 func main() {
+	// Before anything can reach the network: a build with no /etc/resolv.conf
+	// (Android, CGO disabled) fails every outbound call with a connection
+	// refused against [::1]:53, and the failure surfaces as "the provider did
+	// not answer" rather than as a missing nameserver. Install is a no-op on
+	// a desktop build, where DNS_SERVERS is unset and resolv.conf exists.
+	if netx.Install() {
+		netx.InstallTransport()
+	}
 	self := binaryName()
 	app := &cli.App{
 		Name:  self,
