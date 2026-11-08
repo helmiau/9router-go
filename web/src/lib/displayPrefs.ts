@@ -19,17 +19,15 @@ export function setDetailsExpandedByDefault(on: boolean): void {
 // folded behind the Display switch until an operator asks for them. Nothing is
 // turned off by folding them: the currency still formats every cost and the
 // arrangement still drives the Usage page, so this is a disclosure preference
-// rather than a feature flag, and it sits with the other display defaults.
-const ADVANCED_SETTINGS_KEY = 'advancedSettingsVisible'
-
-export function isAdvancedSettingsVisible(): boolean {
-  if (typeof localStorage === 'undefined') return false
-  return localStorage.getItem(ADVANCED_SETTINGS_KEY) === '1'
-}
-
-export function setAdvancedSettingsVisible(on: boolean): void {
-  if (typeof localStorage === 'undefined') return
-  localStorage.setItem(ADVANCED_SETTINGS_KEY, on ? '1' : '0')
+// rather than a feature flag.
+//
+// It is a server setting now (lib/advancedSettings.svelte.ts), not a browser
+// preference: the Android app offers the same toggle, and an operator who set it
+// on a desktop kept losing it on their phone. What is left here is the
+// normalizer, kept next to the other display defaults because the read path is
+// the same one that turns a stored value into a boolean.
+export function normalizeAdvancedSettingsVisible(value: unknown): boolean {
+  return value === true || value === 'true' || value === 1 || value === '1'
 }
 
 // Animation level (Settings > Display). One attribute on <html> decides what

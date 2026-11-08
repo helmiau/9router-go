@@ -48,6 +48,7 @@
   import { setHiddenNavEntries } from './lib/navVisibility.svelte'
   import { loadPinnedNavEntries } from './lib/navFavorites.svelte'
   import { setDisplayCurrency } from './lib/currency.svelte'
+  import { setAdvancedSettingsVisible } from './lib/advancedSettings.svelte'
   import { applyAnimationLevel } from './lib/displayPrefs'
 
   let activeTab = $state<ActiveTab>(
@@ -187,6 +188,9 @@
       // Every cost surface reads the display currency from the store, so it is
       // pushed in wherever the settings land.
       setDisplayCurrency(settingsRes.displayCurrency)
+      // The Settings panel's disclosure switch reads from the same store, so the
+      // heavy blocks unfold on the first render rather than after a save.
+      setAdvancedSettingsVisible((settingsRes as Partial<Settings>).advancedSettingsVisible)
     } finally {
       settingsLoaded = true
       isLoading = false
@@ -536,9 +540,12 @@
       <main class="flex-1 overflow-y-auto custom-scrollbar p-6 lg:p-10">
         <div class="max-w-7xl mx-auto">
           {#if isLoading}
-            <div class="flex flex-col items-center justify-center h-[70vh] gap-3 text-text-muted">
-              <Loader2 class="w-7 h-7 animate-spin text-brand-500" />
-              <span class="font-code text-xs">Connecting to 9router-go Localhost Gateway (:20130)...</span>
+            <div class="flex flex-col items-center justify-center h-[70vh] gap-4 text-text-muted">
+              <img src="/favicon.svg" alt="" class="w-16 h-16 object-contain motion-safe:animate-pulse" />
+              <div class="flex items-center gap-2">
+                <Loader2 class="w-4 h-4 animate-spin text-brand-500" />
+                <span class="font-code text-xs">Connecting to 9router-go Localhost Gateway (:20130)...</span>
+              </div>
             </div>
           {:else}
             {#if activeTab === 'endpoint'}

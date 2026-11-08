@@ -394,3 +394,59 @@ func TestSettingsRaw(t *testing.T) {
 		t.Errorf("expected capacityAdapter added as cloud, got %v", raw["capacityAdapter"])
 	}
 }
+
+// AdvancedSettingsVisible is the dashboard's disclosure preference, and it is a
+// server setting because the Android app offers the same toggle: an operator who
+// unfolded the heavy Settings blocks on a desktop must find them unfolded on
+// their phone. The round trip is what proves that — a value that writes but does
+// not read back is a setting the app silently loses.
+func TestAdvancedSettingsVisibleRoundTrip(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{name: "unfolded is kept", want: true},
+		{name: "folded is kept", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, cleanup := setupDashboardTestDB(t)
+			defer cleanup()
+			if err := repo.UpdateSettingsRaw(map[string]any{"advancedSettingsVisible": tt.want}); err != nil {
+				t.Fatalf("UpdateSettingsRaw failed: %v", err)
+			}
+			raw, err := repo.GetSettingsRaw()
+			if err != nil {
+				t.Fatalf("GetSettingsRaw failed: %v", err)
+			}
+			got, ok := raw["advancedSettingsVisible"].(bool)
+			if !ok {
+				t.Fatalf("advancedSettingsVisible missing or not a bool in %v", raw)
+			}
+			if got != tt.want {
+				t.Errorf("advancedSettingsVisible = %v, want %v", got, tt.want)
+			}
+			settings, err := repo.GetSettings()
+			if err != nil {
+				t.Fatalf("GetSettings failed: %v", err)
+			}
+			if settings.AdvancedSettingsVisible != tt.want {
+				t.Errorf("parsed AdvancedSettingsVisible = %v, want %v", settings.AdvancedSettingsVisible, tt.want)
+			}
+		})
+	}
+}
+
+// A settings row written before this key existed must read as folded, not as an
+// error: that is every install that upgrades.
+func TestAdvancedSettingsVisibleDefaultsFolded(t *testing.T) {
+	repo, cleanup := setupDashboardTestDB(t)
+			defer cleanup()
+	settings, err := repo.GetSettings()
+	if err != nil {
+		t.Fatalf("GetSettings failed: %v", err)
+	}
+	if settings.AdvancedSettingsVisible {
+		t.Error("expected AdvancedSettingsVisible to default to false on a fresh row")
+	}
+}

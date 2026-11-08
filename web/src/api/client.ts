@@ -240,6 +240,8 @@ export interface Settings {
   hideUnusedTunnel?: boolean
   tunnelWorkerUrl?: string
   rtkEnabled?: boolean
+  /** Dashboard disclosure preference: whether the heavy Settings blocks start unfolded. */
+  advancedSettingsVisible?: boolean
   rtkMode?: 'simple' | 'advance' | string
   rtkIntensity?: 'minimal' | 'standard' | 'aggressive' | string
   rtkMaxLines?: number

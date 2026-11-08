@@ -23,14 +23,16 @@
   import { api, getAuthHeaders, responseErrorMessage, type DatabaseStats, type Settings } from '../api/client'
   import { isCompactUnitsEnabled, isProviderTogglePersistent, setCompactUnits, setProviderTogglePersistent } from '../lib/compactNumber'
   import {
-    isAdvancedSettingsVisible,
     isDetailsExpandedByDefault,
-    setAdvancedSettingsVisible,
     setDetailsExpandedByDefault,
     ANIMATION_LEVELS,
     getAnimationLevel,
     setAnimationLevel,
   } from '../lib/displayPrefs'
+  import {
+    isAdvancedSettingsVisible as advancedSettingsStoreValue,
+    setAdvancedSettingsVisible as storeAdvancedSettingsVisible,
+  } from '../lib/advancedSettings.svelte'
   import {
     isFavoritesEnabled,
     isIconRailEnabled,
@@ -144,8 +146,9 @@
   // with its arrangement controls, and the sidebar feature-visibility row — stay
   // folded until this is on. A disclosure preference like the two above, not a
   // feature flag: the currency still formats every cost and the arrangement
-  // still drives the Usage page while folded.
-  let advancedSettings = $state(isAdvancedSettingsVisible())
+  // still drives the Usage page while folded. A server setting now, so the
+  // Android app's Display switch reads and writes the same value.
+  let advancedSettings = $state(advancedSettingsStoreValue())
   // Usage-page panel visibility and arrangement. The card below edits the draft
   // in lib/usagePanel.svelte.ts; the global Save writes it with the rest of the
   // form, so an edit there raises the same bottom-right reminder a switch does.
@@ -372,6 +375,8 @@
         if (s.samlIssuer) samlIssuer = String(s.samlIssuer)
         if (s.samlCert) samlCert = String(s.samlCert)
         if (s.samlLoginLabel) samlLoginLabel = String(s.samlLoginLabel)
+        storeAdvancedSettingsVisible(s.advancedSettingsVisible)
+        advancedSettings = advancedSettingsStoreValue()
         applyCurrency(s.displayCurrency)
       }
     } catch {
@@ -545,6 +550,7 @@
         samlCert,
         samlLoginLabel,
         displayCurrency: currencySetting(),
+        advancedSettingsVisible: advancedSettings,
       })
       // The arrangement is a localStorage preference, so it is written only once
       // the settings it was edited alongside have been kept.
@@ -1458,8 +1464,8 @@
           size="sm"
           label="Advanced settings"
           onChange={(val: boolean) => {
-            setAdvancedSettingsVisible(val)
-            advancedSettings = isAdvancedSettingsVisible()
+            storeAdvancedSettingsVisible(val)
+            advancedSettings = advancedSettingsStoreValue()
           }}
         />
       </div>

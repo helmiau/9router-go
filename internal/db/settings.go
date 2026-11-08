@@ -112,6 +112,14 @@ type SettingsData struct {
 	SystemPromptEnabled     bool            `json:"systemPromptEnabled"`
 	SystemPromptPrefix      string          `json:"systemPromptPrefix,omitempty"`
 	SystemPromptSuffix      string          `json:"systemPromptSuffix,omitempty"`
+	// AdvancedSettingsVisible is the dashboard's disclosure preference: whether
+	// the heavy Settings blocks (the currency rate grid, the per-panel Usage
+	// list, the sidebar feature-visibility row) start unfolded. It used to be a
+	// browser localStorage value, which meant the Android app could not offer
+	// the same toggle and an operator who set it on a desktop lost it on their
+	// phone. Off by default, matching the folded form an untouched install
+	// shows.
+	AdvancedSettingsVisible bool `json:"advancedSettingsVisible"`
 	HeadroomUrl             string          `json:"headroomUrl"`
 	// HeadroomEnabled is the master switch for in-flight compression. It is
 	// separate from HeadroomUrl because the URL has a default the panel fills
@@ -198,6 +206,7 @@ func DefaultSettings() *SettingsData {
 		SystemPromptEnabled:     false,
 		SystemPromptPrefix:      "",
 		SystemPromptSuffix:      "",
+		AdvancedSettingsVisible: false,
 		HeadroomUrl:             "http://localhost:8787",
 		HeadroomKompress:        true,
 		HeadroomTimeoutMs:       3000,
