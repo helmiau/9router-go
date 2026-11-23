@@ -152,6 +152,8 @@ func (h *DashboardHandler) HandleTunnelStatus(w http.ResponseWriter, r *http.Req
 	// again before restarting anything.
 	tunnelToken, _ := raw["tunnelToken"].(string)
 	cfApiToken, _ := raw["tunnelCfApiToken"].(string)
+	cfZone, _ := raw["tunnelCfZone"].(string)
+	cfAccountId, _ := raw["tunnelCfAccountId"].(string)
 	tailscaleKey, _ := raw["tailscaleAuthKey"].(string)
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
 		"tunnel": map[string]any{
@@ -169,6 +171,8 @@ func (h *DashboardHandler) HandleTunnelStatus(w http.ResponseWriter, r *http.Req
 			"state":           ts.State,
 			"token":           tunnelToken,
 			"cfApiToken":      cfApiToken,
+			"cfZone":          cfZone,
+			"cfAccountId":     cfAccountId,
 		},
 		"tailscale": map[string]any{
 			"enabled":         tailscaleEnabled,
@@ -203,6 +207,32 @@ type tunnelEnableRequest struct {
 	CFZone string `json:"cfZone"`
 }
 
+// persistTunnelCredentials stores the enable inputs a later restart needs.
+// The zone is what Auto Setup re-provisions against, and it is the one enable
+// input the status endpoint never reports back — without storing it, a tunnel
+// whose credentials a backup restores cannot be started again without the
+// operator finding the zone name by hand. The account pins the provisioning
+// to the right tenant: a seller with several Cloudflare accounts restores
+// into the one the tunnel was created in, not whichever the token reaches
+// first. The token is the connector credential the same restore depends on
+// for the other two modes.
+func (h *DashboardHandler) persistTunnelCredentials(req tunnelEnableRequest) {
+	if strings.TrimSpace(req.CFAPIToken) != "" {
+		if err := h.Repo.UpdateSettingsRaw(map[string]any{"tunnelCfApiToken": req.CFAPIToken}); err != nil {
+			log.Warn("tunnel", "could not persist Cloudflare API token; Auto Setup will need it re-entered", "error", err)
+		}
+	}
+	if strings.TrimSpace(req.CFZone) != "" {
+		if err := h.Repo.UpdateSettingsRaw(map[string]any{"tunnelCfZone": req.CFZone}); err != nil {
+			log.Warn("tunnel", "could not persist Cloudflare zone; Auto Setup will need it re-entered", "error", err)
+		}
+	}
+	if strings.TrimSpace(req.CFAccountID) != "" {
+		if err := h.Repo.UpdateSettingsRaw(map[string]any{"tunnelCfAccountId": req.CFAccountID}); err != nil {
+			log.Warn("tunnel", "could not persist Cloudflare account id; restore may provision into the wrong account", "error", err)
+		}
+	}
+}
 // HandleTunnelEnable handles POST /api/tunnel/enable.
 //
 // Mirrors upstream enableTunnel: reuse a healthy tunnel, otherwise download
@@ -247,11 +277,11 @@ func (h *DashboardHandler) HandleTunnelEnable(w http.ResponseWriter, r *http.Req
 			log.Warn("tunnel", "could not persist tunnel token; a restore will need it re-entered", "error", err)
 		}
 	}
-	if strings.TrimSpace(req.CFAPIToken) != "" {
-		if err := h.Repo.UpdateSettingsRaw(map[string]any{"tunnelCfApiToken": req.CFAPIToken}); err != nil {
-			log.Warn("tunnel", "could not persist Cloudflare API token; Auto Setup will need it re-entered", "error", err)
-		}
-	}
+	// The zone is what Auto Setup re-provisions against, and it is the one
+	// enable input the status endpoint never reports back — without storing
+	// it, a tunnel whose credentials a backup restores cannot be started
+	// again without the operator finding the zone name by hand.
+	h.persistTunnelCredentials(req)
 
 	res, err := tunnel.Enable(r.Context(), tunnel.Options{
 		CustomShortID: req.ShortID,

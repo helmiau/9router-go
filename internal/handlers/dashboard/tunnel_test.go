@@ -95,6 +95,55 @@ func TestHandleTunnelEndpoints(t *testing.T) {
 			t.Errorf("unexpected tunnel URL: %s", res.Tunnel.TunnelURL)
 		}
 	})
+	t.Run("TunnelStatus_ReturnsCfZone", func(t *testing.T) {
+		_ = repo.UpdateSettingsRaw(map[string]any{
+			"tunnelCfZone":      "example.com",
+			"tunnelCfAccountId": "acct-123",
+		})
+		req := httptest.NewRequest(http.MethodGet, "/api/tunnel/status", nil)
+		rec := httptest.NewRecorder()
+		h.HandleTunnelStatus(rec, req)
+		var res struct {
+			Tunnel struct {
+				CfZone      string `json:"cfZone"`
+				CfAccountId string `json:"cfAccountId"`
+			} `json:"tunnel"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+			t.Fatalf("unmarshal status response: %v", err)
+		}
+		if res.Tunnel.CfZone != "example.com" {
+			t.Errorf("expected cfZone to round-trip from settings, got %q", res.Tunnel.CfZone)
+		}
+		if res.Tunnel.CfAccountId != "acct-123" {
+			t.Errorf("expected cfAccountId to round-trip from settings, got %q", res.Tunnel.CfAccountId)
+		}
+	})
+	t.Run("PersistTunnelCredentials", func(t *testing.T) {
+		h.persistTunnelCredentials(tunnelEnableRequest{
+			CFAPIToken: "cf_token",
+			CFZone:     "example.com",
+		})
+		raw, err := repo.GetSettingsRaw()
+		if err != nil {
+			t.Fatalf("read settings: %v", err)
+		}
+		if zone, _ := raw["tunnelCfZone"].(string); zone != "example.com" {
+			t.Errorf("expected tunnelCfZone to be persisted, got %q", zone)
+		}
+		if token, _ := raw["tunnelCfApiToken"].(string); token != "cf_token" {
+			t.Errorf("expected tunnelCfApiToken to be persisted, got %q", token)
+		}
+		// Blank inputs must not overwrite what a restore already stored.
+		h.persistTunnelCredentials(tunnelEnableRequest{})
+		raw, err = repo.GetSettingsRaw()
+		if err != nil {
+			t.Fatalf("read settings: %v", err)
+		}
+		if zone, _ := raw["tunnelCfZone"].(string); zone != "example.com" {
+			t.Errorf("expected tunnelCfZone to survive a blank enable, got %q", zone)
+		}
+	})
 
 	t.Run("TunnelEnable_ReturnsCleanError", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/tunnel/enable", nil)
