@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	yaml "go.yaml.in/yaml/v3"
+
 	"9router/proxy/internal/log"
 )
 
@@ -1251,12 +1253,77 @@ func TestTailscaleAuthKeyShape(t *testing.T) {
 	}
 }
 
+// TestProbeTargetForPrefersTheServingEndpoint pins which address the health
+// wait polls.
+//
+// The alias `r<shortId>.<worker host>` is what the operator hands out, but it
+// only answers once a mapping service has propagated the registration; under
+// the default worker host with nothing installed it never answers. Probing it
+// first made every quick-tunnel enable burn the full 60s budget on a host that
+// was never going to reply, and the dashboard reported a timeout for a tunnel
+// that had been serving for a minute. The hostname cloudflared printed is the
+// endpoint that demonstrably exists, so that is what gets measured.
+func TestProbeTargetForPrefersTheServingEndpoint(t *testing.T) {
+	const (
+		tunnel = "https://abc-def.trycloudflare.com"
+		alias  = "https://rabc123.abc-tunnel.us"
+	)
+	tests := []struct {
+		name      string
+		tunnelURL string
+		public    string
+		want      string
+	}{
+		{
+			name:      "quick tunnel with a minted hostname probes that hostname",
+			tunnelURL: tunnel,
+			public:    alias,
+			want:      tunnel,
+		},
+		{
+			// No hostname assigned yet: the alias is the only address left, and
+			// returning "" would make the probe report success without polling.
+			name:      "no tunnel hostname falls back to the alias",
+			tunnelURL: "",
+			public:    alias,
+			want:      alias,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := probeTargetFor(tt.tunnelURL, tt.public); got != tt.want {
+				t.Errorf("probeTargetFor(%q, %q) = %q, want %q", tt.tunnelURL, tt.public, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPublicURL(t *testing.T) {
+	orig := workerBaseURL
+	t.Cleanup(func() { workerBaseURL = orig })
+	SetWorkerURL("")
+
 	if got := publicURL("abc123"); got != "https://rabc123.abc-tunnel.us" {
 		t.Errorf("publicURL(abc123) = %q", got)
 	}
 	if got := publicURL(""); got != "" {
 		t.Errorf("publicURL(\"\") = %q, want empty", got)
+	}
+
+	// The address follows the mapping service it is registered with. A gateway
+	// pointed at its own worker that kept printing abc-tunnel.us would report a
+	// public URL on a domain which no longer maps the shortId - the tunnel up,
+	// the address in the dashboard dead, and nothing in the log to say why.
+	SetWorkerURL("https://tunnel.example.com/")
+	if got := publicURL("abc123"); got != "https://rabc123.tunnel.example.com" {
+		t.Errorf("publicURL after override = %q, want the override's host", got)
+	}
+
+	// An unparseable override falls back to the default host rather than
+	// producing "https://rabc123." - a string that reads as a working link.
+	SetWorkerURL("://")
+	if got := publicURL("abc123"); got != "https://rabc123.abc-tunnel.us" {
+		t.Errorf("publicURL with an unparseable override = %q, want the default host", got)
 	}
 }
 
@@ -1577,5 +1644,53 @@ func TestAssetNameAndroidResolvesLinuxArm64(t *testing.T) {
 	}
 	if got != "cloudflared-linux-arm64" {
 		t.Fatalf("assetName() on android = %q, want cloudflared-linux-arm64", got)
+	}
+}
+
+// TestWriteQuickTunnelConfigLandsUnderDataDir pins the Android fix.
+//
+// The gateway runs as a child process with no writable TMPDIR, so
+// os.MkdirTemp("", ...) fell through to /data/local/tmp — a directory an
+// untrusted_app context may not write — and every quick-tunnel enable died at
+// that mkdir. The placeholder must therefore be created under DATA_DIR, the one
+// path the gateway is guaranteed to be able to write, and this asserts the
+// prefix rather than the value so a later move cannot silently reintroduce the
+// system temp fallback while leaving the test green.
+func TestWriteQuickTunnelConfigLandsUnderDataDir(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("DATA_DIR", dataDir)
+
+	path, cleanup, err := writeQuickTunnelConfig()
+	if err != nil {
+		t.Fatalf("writeQuickTunnelConfig(): %v", err)
+	}
+	defer cleanup()
+
+	if !strings.HasPrefix(path, dataDir) {
+		t.Fatalf("config path = %q, want it under DATA_DIR %q", path, dataDir)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("placeholder config not readable at %q: %v", path, err)
+	}
+	// cloudflared rejects a config document with no YAML node at all: a
+	// comment-only file is reported as "was empty" and the quick tunnel exits
+	// before requesting a hostname. An empty mapping is a node, so the body
+	// must parse to a mapping and not to nothing.
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read placeholder: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(body, &parsed); err != nil {
+		t.Fatalf("placeholder is not valid YAML (%q): %v", body, err)
+	}
+	if parsed == nil {
+		t.Fatalf("placeholder %q decodes to no node; cloudflared reports that as an empty config", body)
+	}
+	// The cleanup must actually remove what it created: a scratch directory
+	// that survives each enable grows without bound on a phone.
+	cleanup()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("cleanup left the placeholder behind: %v", err)
 	}
 }

@@ -345,11 +345,20 @@ func Enable(ctx context.Context, opts Options) (*EnableResult, error) {
 	// endpoint, so that is what gets probed. Probing the worker URL instead
 	// would wait out the full budget against a hostname this tunnel never
 	// registered, then report a failure on a tunnel that was already serving.
+	//
+	// A quick tunnel has two candidate addresses and only one of them is known
+	// to serve: the `*.trycloudflare.com` hostname cloudflared just printed,
+	// and the public alias `r<shortId>.<worker host>` that only becomes live
+	// once the mapping service has propagated it — and under the default worker
+	// host with nothing installed, never answers at all. The health wait is
+	// measured on the endpoint that demonstrably carries traffic, so the
+	// hostname is probed first and the alias is checked best-effort afterwards
+	// (logged, never returned). Probing the alias first — which this used to
+	// do — spent the full 60s budget on a host that was never going to reply,
+	// so every quick-tunnel enable timed out and returned 500 on a tunnel that
+	// had been carrying traffic for a minute.
 	public := publicURL(shortID)
-	probeURL := public
-	if mode == ModeNamed || mode == ModeAuto {
-		probeURL = tunnelURL
-	}
+	probeURL := probeTargetFor(tunnelURL, public)
 
 	// Preflight the hostname before the health wait, so a misconfigured one is
 	// reported in seconds rather than after the full budget. The two failures
@@ -373,44 +382,56 @@ func Enable(ctx context.Context, opts Options) (*EnableResult, error) {
 		registerURL(shortID, tunnelURL)
 	}
 
-	if err := WaitForHealth(ctx, probeURL, func() bool { return token.cancelled }); err != nil {
-		if mode == ModeQuick && ProbeURLAlive(ctx, tunnelURL) {
-			log.Warn("tunnel", "public URL not ready but the tunnel itself answers; accepting",
-				"publicUrl", public, "tunnelUrl", tunnelURL)
-		} else {
-			// The health failure is the one error an operator cannot diagnose
-			// from the UI alone: the tunnel process is up, the URL resolved,
-			// and the only missing piece is which of those actually failed.
-			// Every input to the probe is logged so the console says which.
-			log.Error("tunnel", "health check failed",
-				"probeUrl", probeURL,
-				"publicUrl", public,
-				"tunnelUrl", tunnelURL,
-				"shortId", shortID,
-				"mode", mode,
-				"error", err)
+	// The health wait is detached from the request context on purpose. The
+	// connector is already running by this point, and a caller that hangs up -
+	// an Android client whose read deadline fired, a browser tab closed - must
+	// not abort a probe whose job is to finish provisioning this gateway's own
+	// public address. Cancelling here left cloudflared running, the state file
+	// written, and the operator told "500" for a tunnel that had connected;
+	// `TestWaitForHealthHonoursCancel` pins the other half, that an explicit
+	// cancel still stops it. WaitForHealth bounds itself by healthTimeout, so
+	// detaching costs a bounded wait, not a leak.
+	healthCtx := context.WithoutCancel(ctx)
+	if err := WaitForHealth(healthCtx, probeURL, func() bool { return token.cancelled }); err != nil {
+		// The health failure is the one error an operator cannot diagnose
+		// from the UI alone: the tunnel process is up, the URL resolved,
+		// and the only missing piece is which of those actually failed.
+		// Every input to the probe is logged so the console says which.
+		log.Error("tunnel", "health check failed",
+			"probeUrl", probeURL,
+			"publicUrl", public,
+			"tunnelUrl", tunnelURL,
+			"shortId", shortID,
+			"mode", mode,
+			"error", err)
 
-			// A connector whose ingress rule points at a port this gateway is
-			// not listening on produces exactly this timeout, and nothing in
-			// the timeout says so. The connector's own output does, so it is
-			// consulted here and the finding is returned to the operator
-			// instead of leaving them to read a raw log.
-			if mismatch, ok := detectOriginMismatch(outputTail.snapshot(), port); ok {
-				log.Error("tunnel", "origin service points at the wrong port",
-					"configuredOrigin", mismatch.Configured,
-					"gatewayPort", mismatch.Expected)
-				return nil, fmt.Errorf("tunnel.Enable: the tunnel's origin service is %s but this gateway listens on port %d — update the ingress rule in the Cloudflare dashboard, or use the Managed Tunnel method, which writes it for you",
-					mismatch.Configured, mismatch.Expected)
-			}
-			return nil, err
+		// A connector whose ingress rule points at a port this gateway is
+		// not listening on produces exactly this timeout, and nothing in
+		// the timeout says so. The connector's own output does, so it is
+		// consulted here and the finding is returned to the operator
+		// instead of leaving them to read a raw log.
+		if mismatch, ok := detectOriginMismatch(outputTail.snapshot(), port); ok {
+			log.Error("tunnel", "origin service points at the wrong port",
+				"configuredOrigin", mismatch.Configured,
+				"gatewayPort", mismatch.Expected)
+			return nil, fmt.Errorf("tunnel.Enable: the tunnel's origin service is %s but this gateway listens on port %d — update the ingress rule in the Cloudflare dashboard, or use the Managed Tunnel method, which writes it for you",
+				mismatch.Configured, mismatch.Expected)
 		}
-	} else {
-		log.Info("tunnel", "endpoint healthy", "url", probeURL, "mode", mode)
+		return nil, err
 	}
-	if mode == ModeQuick && tunnelURL != "" {
-		// Best-effort: a slow direct URL must not fail an enable that is
-		// already reachable through the public one.
-		_ = ProbeURLAlive(ctx, tunnelURL)
+	log.Info("tunnel", "endpoint healthy", "url", probeURL, "mode", mode)
+
+	if mode == ModeQuick && public != "" && public != tunnelURL {
+		// Best-effort, and logged rather than returned: the alias is the
+		// address the operator hands out, so whether it answers is worth
+		// knowing, but a mapping that has not propagated must not fail an
+		// enable whose tunnel is already carrying traffic.
+		if ProbeURLAlive(healthCtx, public) {
+			log.Info("tunnel", "public alias healthy", "publicUrl", public)
+		} else {
+			log.Warn("tunnel", "public alias not answering; the tunnel URL does",
+				"publicUrl", public, "tunnelUrl", tunnelURL)
+		}
 	}
 
 	log.Info("tunnel", "enable success", "tunnelUrl", tunnelURL, "publicUrl", public, "shortId", shortID, "mode", mode)
@@ -421,6 +442,30 @@ func Enable(ctx context.Context, opts Options) (*EnableResult, error) {
 		PublicURL: public,
 		Mode:      mode,
 	}, nil
+}
+
+// probeTargetFor picks the address the health wait polls.
+//
+// A named or auto-provisioned tunnel has no worker alias: the operator's own
+// hostname is the endpoint, so that is what gets probed. Probing the alias
+// instead would wait out the full budget against a hostname this tunnel never
+// registered and then report a failure on a tunnel that was already serving.
+//
+// A quick tunnel has two candidate addresses and only one of them is known to
+// serve: the `*.trycloudflare.com` hostname cloudflared just printed, and the
+// public alias `r<shortId>.<worker host>` in front of it. The alias only
+// answers once the mapping service has propagated the registration, and under
+// the default worker host with no mapping installed it never answers at all.
+// Probing it first — which this did — made every quick-tunnel enable spend the
+// full 60s budget on a host that was never going to reply, so the dashboard
+// timed out on a tunnel that had been carrying traffic for a minute. Health is
+// about traffic reaching the gateway, so it is measured on the endpoint that
+// carries it; the alias is probed best-effort afterwards.
+func probeTargetFor(tunnelURL, public string) string {
+	if tunnelURL != "" {
+		return tunnelURL
+	}
+	return public
 }
 
 // Disable stops the tunnel and clears its URL while keeping the identity.
@@ -610,11 +655,33 @@ func isCloudflareIP(ip netip.Addr) bool {
 // against the live service — `https://r<id>.abc-tunnel.us/health` answers 200
 // while `https://<id>.abc-tunnel.us/health` answers 404. Dropping the prefix
 // would produce a public URL that resolves to nothing, so it stays.
+//
+// The domain is not written here. An operator who points `tunnelWorkerUrl` at
+// their own mapping service must get addresses on *that* service's host, or the
+// gateway reports a public URL on a domain that no longer maps the shortId:
+// the tunnel works, the address in the dashboard is wrong, and nothing in the
+// log says so. workerHost is what keeps the two in step.
 func publicURL(shortID string) string {
 	if shortID == "" {
 		return ""
 	}
-	return "https://r" + shortID + ".abc-tunnel.us"
+	return "https://r" + shortID + "." + workerHost()
+}
+
+// workerHost is the bare host of the mapping service currently in use.
+//
+// The default is substituted when the override does not parse, rather than
+// returning an empty host: a public URL of `https://rabc123.` would be shown to
+// the operator as an address, and a malformed one reads as a working link far
+// longer than an empty string does.
+func workerHost() string {
+	if u, err := neturl.Parse(workerBaseURL); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	if u, err := neturl.Parse(defaultWorkerURL); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return "abc-tunnel.us"
 }
 
 // normaliseDomain turns an operator's hostname into a bare https:// origin.
@@ -663,16 +730,36 @@ func normaliseProtocol(p string) string {
 
 // writeQuickTunnelConfig creates the placeholder config cloudflared expects.
 //
-// The temp directory is deliberate: cloudflared reads ~/.cloudflared/config.yml
-// by default, and a named-tunnel config sitting there would silently turn a
+// It is written under the data directory, not os.TempDir(): the Android app
+// runs the gateway as a child process with no readable TMPDIR, so
+// os.MkdirTemp("", ...) fell back to /data/local/tmp — a directory an
+// untrusted_app SELinux context may not write — and every quick-tunnel enable
+// failed at "mkdir /data/local/tmp/9router-quick-tunnel-…: permission denied"
+// before cloudflared was ever spawned. The data directory is the one path the
+// gateway is guaranteed to be able to write, and the placeholder still never
+// lands in ~/.cloudflared, where a named-tunnel config would silently turn a
 // quick tunnel into something else.
+//
+// There is deliberately no os.TempDir fallback: on Android that fallback IS the
+// /data/local/tmp path this function exists to avoid, so falling back would
+// only move the failure one step later and make it harder to read.
+//
+// The body is `{}` and not a comment. cloudflared decodes the file as YAML and
+// rejects a document with no node at all — a comment-only file is "empty", and
+// the process exits with "Configuration file … was empty" before it ever asks
+// the edge for a hostname. An empty mapping is a node, so it decodes to a zero
+// Root and the quick tunnel proceeds.
 func writeQuickTunnelConfig() (string, func(), error) {
-	dir, err := os.MkdirTemp("", "9router-quick-tunnel-")
-	if err != nil {
+	base := filepath.Join(config.ResolveDataDir(), "quick-tunnel")
+	if err := os.MkdirAll(base, 0o700); err != nil {
 		return "", nil, fmt.Errorf("tunnel.writeQuickTunnelConfig: %w", err)
 	}
+	dir, err := os.MkdirTemp(base, "9router-quick-tunnel-")
+	if err != nil {
+		return "", nil, fmt.Errorf("tunnel.writeQuickTunnelConfig: temp dir: %w", err)
+	}
 	path := filepath.Join(dir, "config.yml")
-	content := "# quick-tunnel placeholder — do not add ingress rules here\n"
+	content := "{}\n"
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		_ = os.RemoveAll(dir)
 		return "", nil, fmt.Errorf("tunnel.writeQuickTunnelConfig: write: %w", err)
