@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -174,6 +175,41 @@ func (h *DashboardHandler) HandleRequireLogin(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// HandleResetPassword restores the dashboard password to the gateway default.
+//
+// A reset is a "the operator no longer knows the password" action, so it cannot
+// ask for the current one — that is the whole point. Instead it is gated the
+// same way a local CLI tool is: the request must carry a valid machine token
+// (`trustedRequest`), which only a process on this host can produce, and the
+// caller must be on the loopback interface. A remote caller reaches neither
+// gate, so a reset over a tunnel or a LAN is refused rather than silently
+// opening the dashboard to whoever asked.
+//
+// The stored bcrypt hash is deleted rather than overwritten: with no hash
+// `verifyDashboardPassword` falls back to INITIAL_PASSWORD and then the
+// well-known "123456", which is the state a fresh install boots into. Overwriting
+// it with a hash of "123456" would look the same to a login but leave a password
+// the operator never chose written in their database.
+func (h *DashboardHandler) HandleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if !trustedRequest(r) {
+		writePlainError(w, http.StatusForbidden, "Reset needs a local CLI token: run it from this machine.")
+		return
+	}
+	if !isLoopback(r) {
+		writePlainError(w, http.StatusForbidden, "Reset needs the local gateway: connect from this device.")
+		return
+	}
+	if err := h.Repo.ResetPassword(); err != nil {
+		writePlainError(w, http.StatusInternalServerError, "Reset failed: "+err.Error())
+		return
+	}
+	noStore(w)
+	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"default": config.LoadConfig().InitialPassword == "",
+	})
+}
+
 // settingsOrEmpty loads the raw settings map, falling back to an empty map so a
 // DB error degrades to "login required, no password" instead of panicking.
 func settingsOrEmpty(h *DashboardHandler) map[string]any {
@@ -194,6 +230,20 @@ func stringOr(m map[string]any, key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// isLoopback reports whether the request arrived over the loopback interface.
+//
+// A source address of 127.0.0.1 (or ::1) is the only client that can be running
+// on this machine; anything else came from the LAN or a tunnel, which is a
+// caller the reset deliberately does not serve.
+func isLoopback(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	return ip != nil && ip.IsLoopback()
 }
 
 // noStore marks auth responses uncacheable (upstream NO_STORE_HEADERS).

@@ -48,6 +48,21 @@ func (r *Repo) updateSettings(merge func(existing map[string]any) error) error {
 	return nil
 }
 
+// ResetPassword deletes the stored password hash.
+//
+// The merge above cannot express a deletion — it only sets keys — so this uses
+// the same locked merge to drop the key outright. Deleting it (rather than
+// writing a hash of the default) is what returns the instance to the state
+// verifyDashboardPassword calls "no password set": INITIAL_PASSWORD, then the
+// well-known "123456". A saved hash of "123456" would also log the operator in,
+// but it would leave a credential they never chose in their own database.
+func (r *Repo) ResetPassword() error {
+	return r.updateSettings(func(existing map[string]any) error {
+		delete(existing, "password")
+		return nil
+	})
+}
+
 // SetAutoUpdate updates the autoUpdate flag in the settings table.
 func (r *Repo) SetAutoUpdate(enabled bool) error {
 	return r.UpdateSettingsRaw(map[string]any{
