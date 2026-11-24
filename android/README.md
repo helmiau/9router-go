@@ -1,5 +1,10 @@
 # 9router-go on Android (native)
 
+One gateway runs on the device — the operator's own. There is no registry of
+instances, no tenant management and no sale flow: those were removed when the
+target became single-instance personal use. The reasoning, the removals and what
+is still overbuilt are in [ANALYSIS-single-instance.md](ANALYSIS-single-instance.md).
+
 The gateway runs natively on Android as a real arm64 process, not as a
 server-side proxy with a mobile client. The dashboard is the same Svelte
 bundle the desktop binary serves, so every feature lands on both without a
@@ -58,7 +63,7 @@ android/
   gradlew, gradle/wrapper/             Gradle 8.7 wrapper
   local.properties                     sdk.dir (generated, gitignored)
   app/
-    build.gradle                       minSdk 29, targetSdk 34, Kotlin
+    build.gradle                       minSdk 29, targetSdk 28 (exec from filesDir)
     src/main/AndroidManifest.xml       permissions, service, host activity
     src/main/java/go/ninerouter/
       AppHostActivity.kt              one host: bottom nav (App + Dashboard), drawer
@@ -72,6 +77,8 @@ android/
       GatewayBinaryUpdater.kt         in-place binary replacement from Releases
       GatewayConfig.kt                data dir, host, port, tunnel, startup switches
       GatewayService.kt               foreground service, owns the child process
+      GatewayLaunch.kt                data dir, log, base URL and env for the one gateway
+      InstanceRegistry.kt             the single child process and its start time
       GatewayStop.kt                  stop via endpoint + derived CLI token
       GatewayNotification.kt          persistent notification + stop action
       TunnelDaemon.kt                 runs cloudflared / tailscaled as children
@@ -87,10 +94,11 @@ android/
       ReachabilitySection.kt          LAN / public / tailnet address rows
       ThemeController.kt              light/dark, applied before first frame
       CliToken.kt                     derives the gateway CLI token
+      GatewayProbe.kt                 blocking /health probe, off the caller's thread
       AppLog.kt                       file-backed app log
     src/main/res/                      layout, strings, theme, vector icon
     src/main/jniLibs/arm64-v8a/        lib9router.so, libcloudflared.so (built, gitignored)
-    src/test/java/go/ninerouter/       16 Robolectric + JVM test suites
+    src/test/java/go/ninerouter/       Robolectric + JVM test suites
 ```
 
 ## One host, two tabs

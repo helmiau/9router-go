@@ -98,3 +98,52 @@ stitch-screenshots/
 /android/captures/
 *.apk
 *.aab
+
+# Local icon-extraction probe scripts and their output.
+/.probe_json.txt
+/.probe_out.txt
+/.extract_out.txt
+/.fp_err.txt
+/.fontprobe.py
+/.extract_icons.py
+/.add_strings.py
+/.add_gettext.py
+/_probe*.py
+/_t.py
+/.patch1.py
+
+# uiautomator and layout dumps pulled off a device during UI verification.
+/ui.xml
+/ui_dump.xml
+/c.xml
+/d2.xml
+/m.xml
+
+# A local Material Components jar with its exploded classes, from the offline
+# artifact probe. Not project content: the dependency resolves from Gradle's
+# cache like every other library.
+/classes.jar
+/com/
+
+# The Material 1.11.0 offline artifact probe.
+/.mat111/
+
+# Screenshot and probe captures for the app's UI work. Untracked on purpose:
+# each file is one screen at one moment, referenced from a chat and not from a
+# document, and a stale capture in history reads as a current screenshot.
+/*.png
+
+# The bundled cloudflared build directory.
+/.build/
+
+# The Stitch design brief and the 46 screen mockups it produced: reference
+# material for the Android UI revamp, kept locally rather than committed. The
+# brief cites a design system that is not the theme the app ships, so a
+# committed copy reads as a spec the app already follows.
+/docs/stitch/
+/docs/ui-ux-revamp-stitch-brief.md
+
+# Per-page web-UI porting specs. Each directory is one dashboard page analysed
+# for its native port: written by a subagent per turn, so a page's spec stops
+# being true the moment that page changes upstream.
+/.*-analysis/
