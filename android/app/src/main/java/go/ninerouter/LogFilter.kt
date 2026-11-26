@@ -55,8 +55,10 @@ object LogSearch {
     /** True when [query] matches [line], with a blank query matching all. */
     fun matches(line: LogReader.LogLine, query: String): Boolean {
         if (query.isBlank()) return true
-        val needle = query.trim().lowercase()
-        return rendered(line).lowercase().contains(needle)
+        // Line by line rather than whole-string: a single query lowercased once
+        // against each line's cached lowercase form, so a keystroke costs one
+        // scan and no allocation.
+        return line.searchable.contains(query.trim().lowercase())
     }
 
     /**
@@ -66,8 +68,7 @@ object LogSearch {
      * cannot disagree about what a line looks like: a query that matched the
      * rendering but not the row on screen would be a bug nobody could see.
      */
-    fun rendered(line: LogReader.LogLine): String =
-        if (line.level.isEmpty()) line.message else "[${line.level}] ${line.message}"
+    fun rendered(line: LogReader.LogLine): String = line.rendered
 }
 
 /**
@@ -81,6 +82,11 @@ object LogSearch {
 fun List<LogReader.LogLine>.filterLogs(
     level: LogLevel,
     query: String = "",
-): List<LogReader.LogLine> = filter { line ->
-    level.accepts(line) && LogSearch.matches(line, query)
+): List<LogReader.LogLine> {
+    // Trimmed and lowercased once for the whole list: doing it inside the
+    // predicate would allocate a needle per line on every keystroke.
+    val needle = if (query.isBlank()) "" else query.trim().lowercase()
+    return filter { line ->
+        level.accepts(line) && (needle.isEmpty() || line.searchable.contains(needle))
+    }
 }

@@ -95,6 +95,10 @@ class LogsFragment : Fragment() {
     /** Which log the actions act on, read at the moment the action is taken. */
     private val activeTab: LogTab
         get() = LogTab.entries[pager.currentItem]
+
+    /** The pager's selected position, read by [LogPagerAdapter] on bind. */
+    internal val currentPage: Int
+        get() = if (::pager.isInitialized) pager.currentItem else 0
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -115,10 +119,16 @@ class LogsFragment : Fragment() {
             tab.setText(LogTab.entries[position].labelRes)
         }.attach()
         // Updates the terminal card's filename strip whenever the pager
-        // lands on a page, so a swipe and a tap both update it.
+        // lands on a page, so a swipe and a tap both update it. The visible
+        // page is read here rather than in onBindViewHolder: the pager binds
+        // both pages on open, and reading and laying out 128 KiB of text for
+        // the page nobody is looking at is half the cost of opening the
+        // screen. A page that has not been shown yet holds no lines and draws
+        // nothing, which is cheaper than a TextView it has to measure.
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 updateTerminalFilename(position)
+                refreshActivePage()
             }
         })
         updateTerminalFilename(pager.currentItem)
@@ -428,8 +438,13 @@ private class LogPagerAdapter(
             host.filterLevel,
             host.filterQuery,
         )
+        // The pager binds every page it keeps around, including the one off
+        // screen. Only the page the operator can see is read; the rest draw
+        // their empty state and are read when the pager selects them.
+        if (position == host.currentPage) {
+            holder.showLog(holder.itemView.context.filesDir)
+        }
     }
-
     override fun getItemCount(): Int = LogTab.entries.size
 }
 /**
@@ -476,7 +491,12 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
         // is the reason the movement method is not simply dropped.
         logView.setTextIsSelectable(true)
         refreshButton.setOnClickListener { showLog() }
-        showLog()
+        // No read here. The pager binds both pages when the screen opens, and
+        // a bind that reads would pay for the page the operator is not looking
+        // at. The visible page is read by LogsFragment when the pager selects
+        // it. Only a page that already has lines repaints on rebind; an unread
+        // page stays blank rather than claiming the log is empty.
+        if (allLines.isNotEmpty()) renderFiltered()
     }
     fun showLog(filesDir: File) {
         val file = tab.file(filesDir)
@@ -492,7 +512,7 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
                     return@post
                 }
                 allLines = lines
-                render(lines.filterLogs(level, query))
+                renderFiltered()
             }
         }.start()
     }
@@ -511,30 +531,65 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
     fun applyFilter(level: LogLevel, query: String) {
         this.level = level
         this.query = query
-        render(allLines.filterLogs(level, query))
+        // A page that has never been selected holds no lines; rendering it now
+        // would paint "the log is empty" over a log that simply has not been
+        // read. It reads with the current filter the moment it is selected.
+        if (allLines.isEmpty()) return
+        renderFiltered()
     }
 
-    private fun render(lines: List<LogReader.LogLine>) {
-        val hasContent = lines.isNotEmpty()
+    /**
+     * Applies the filter, then draws only when the resulting text changed.
+     *
+     * A keystroke that narrows nothing (typing `e` twice, or a character no
+     * line contains) produced the same string as the last draw, and setting it
+     * again makes the TextView re-measure and re-lay-out every line. Comparing
+     * first is one string compare against that relayout.
+     */
+    private fun renderFiltered() {
+        val lines = allLines.filterLogs(level, query)
+        val rendered = if (lines.isEmpty()) {
+            ""
+        } else {
+            buildString {
+                lines.forEachIndexed { index, line ->
+                    if (index > 0) append('\n')
+                    append(LogSearch.rendered(line))
+                }
+            }
+        }
+        renderState(shown = lines.size, body = rendered)
+    }
+
+    /** Whether the last state drawn is still on screen, so a repeat is skipped. */
+    private var lastBody: String = ""
+    private var lastShown: Int = -1
+    private var lastTotal: Int = -1
+
+    private fun renderState(shown: Int, body: String = "") {
+        val total = allLines.size
+        // Nothing changed: keep the view as it is. The visibility switches and
+        // the TextView's text are all cheap to compare but expensive to apply
+        // (each setText is a full measure + layout of up to 128 KiB).
+        if (shown == lastShown && total == lastTotal && body == lastBody) return
+        lastShown = shown
+        lastTotal = total
+        lastBody = body
         // Two different "nothing here" states, and telling them apart is the
         // point. An empty log means the gateway has not written; a filtered
         // log means the operator asked a question the log cannot answer. Both
         // sentences name the next step, and neither is shown when the log
         // simply has lines the filter let through.
-        emptyView.visibility = if (allLines.isEmpty()) View.VISIBLE else View.GONE
+        emptyView.visibility = if (total == 0) View.VISIBLE else View.GONE
         filteredEmptyView.visibility =
-            if (allLines.isNotEmpty() && !hasContent) View.VISIBLE else View.GONE
-        scrollView.visibility = if (hasContent) View.VISIBLE else View.GONE
-        countView.visibility = if (allLines.isNotEmpty()) View.VISIBLE else View.GONE
-        if (allLines.isNotEmpty()) {
-            countView.text = itemView.context.getString(
-                R.string.log_filter_count,
-                lines.size,
-                allLines.size,
-            )
+            if (total > 0 && shown == 0) View.VISIBLE else View.GONE
+        scrollView.visibility = if (shown > 0) View.VISIBLE else View.GONE
+        countView.visibility = if (total > 0) View.VISIBLE else View.GONE
+        if (total > 0) {
+            countView.text = itemView.context.getString(R.string.log_filter_count, shown, total)
         }
-        if (hasContent) {
-            logView.text = lines.joinToString("\n") { line -> LogSearch.rendered(line) }
+        if (shown > 0) {
+            logView.text = body
             scrollToTop()
         } else {
             logView.text = ""

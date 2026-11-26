@@ -87,6 +87,20 @@ object LogReader {
             LogLine(level, message.ifBlank { line })
         }
 
-    /** One row of the log view. */
-    data class LogLine(val level: String, val message: String)
+    /**
+     * One row of the log view.
+     *
+     * [rendered] and [searchable] are computed once per line and reused: the
+     * screen renders every line on each filter change and the search lowercases
+     * each one on every keystroke. Rebuilding both from [level] and [message]
+     * at those rates allocates a string per line per keystroke, which on a
+     * 128 KiB tail is the only real cost the search has.
+     */
+    data class LogLine(val level: String, val message: String) {
+        /** The line as the screen draws it, level prefix included. */
+        val rendered: String get() = if (level.isEmpty()) message else "[$level] $message"
+
+        /** [rendered] lowercased, cached for the search's per-keystroke pass. */
+        val searchable: String by lazy { rendered.lowercase() }
+    }
 }

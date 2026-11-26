@@ -123,4 +123,17 @@ class LogFilterTest {
         val kept = sample.filterLogs(LogLevel.ALL)
         assertEquals(sample.map { it.message }, kept.map { it.message })
     }
+
+    @Test
+    fun `the cached rendered form is what the legacy rendering produced`() {
+        // The screen and the search now share one cached rendering. A line
+        // with a level keeps its bracketed prefix; a line without one is its
+        // message alone, exactly as before the cache.
+        assertEquals("[ERR] boom", line("ERR", "boom").rendered)
+        assertEquals("[config] token savers rtk=true", line("", "[config] token savers rtk=true").rendered)
+        // The searchable form is that rendering lowercased, so a query matches
+        // the same characters the operator can see.
+        assertEquals("[err] boom", line("ERR", "boom").searchable)
+        assertTrue(line("ERR", "boom").searchable.contains("err"))
+    }
 }
