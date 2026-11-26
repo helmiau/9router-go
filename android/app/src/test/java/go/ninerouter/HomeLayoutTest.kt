@@ -127,12 +127,13 @@ class HomeLayoutTest {
         check(runPosition < stopPosition) {
             "Run sits above the Stop it is paired with"
         }
-        // The bind card's own order: the summary the operator reads, then the
-        // two fields it changes, then the row that answers them, then save.
+        // The bind card's own order: the heading and the summary the operator
+        // reads, then the two fields, then the row that answers them, then the
+        // Set button. The card is always open - there is no header row to tap.
         val bindCard = column.getChildAt(bind) as LinearLayout
         val bindOrder = (0 until bindCard.childCount).map { bindCard.getChildAt(it).id }
-        check(bindOrder.indexOf(R.id.bind_header) < bindOrder.indexOf(R.id.bind_fields)) {
-            "the fields sit above the summary row"
+        check(bindOrder.indexOf(R.id.bind_summary) < bindOrder.indexOf(R.id.bind_fields)) {
+            "the fields sit above the summary line"
         }
         val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
         check(fields.findViewById<View>(R.id.input_host) != null) {
@@ -141,11 +142,16 @@ class HomeLayoutTest {
         check(fields.findViewById<View>(R.id.input_port) != null) {
             "the port field is missing from the bind card"
         }
-        check(bindOrder.indexOf(R.id.bind_fields) < bindOrder.indexOf(R.id.button_save)) {
-            "the save button sits above the fields it submits"
+        check(fields.visibility == View.VISIBLE) {
+            "the bind fields are collapsed; the card is meant to be always open"
         }
-        check(bindCard.findViewById<View>(R.id.button_save) != null) {
-            "the save button is missing from the bind card"
+        check(bindOrder.indexOf(R.id.bind_fields) < bindOrder.indexOf(R.id.button_save)) {
+            "the Set button sits above the fields it submits"
+        }
+        val setButton = bindCard.findViewById<Button>(R.id.button_save)
+        checkNotNull(setButton) { "the Set button is missing from the bind card" }
+        check(setButton.visibility == View.VISIBLE) {
+            "the Set button is hidden; it is the card's only action"
         }
     }
     /**
@@ -168,12 +174,12 @@ class HomeLayoutTest {
         check(runButton.minimumHeight >= 48) {
             "Run is ${runButton.minimumHeight}px tall; a tap misses it"
         }
-        val bindHeader = view.findViewById<LinearLayout>(R.id.bind_header)
-        check(bindHeader.isClickable) {
-            "the bind header does not answer a tap"
+        val setButton = view.findViewById<Button>(R.id.button_save)
+        check(setButton.isClickable) {
+            "the Set button does not answer a tap"
         }
-        check(bindHeader.minimumHeight >= 48) {
-            "the bind header is ${bindHeader.minimumHeight}px tall; a tap misses it"
+        check(setButton.minimumHeight >= 48) {
+            "Set is ${setButton.minimumHeight}px tall; a tap misses it"
         }
     }
 }

@@ -48,10 +48,7 @@ class HomeFragment : Fragment() {
     private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
     private lateinit var validationText: TextView
     private lateinit var statusUptime: TextView
-    private lateinit var bindHeader: View
-    private lateinit var bindFields: View
     private lateinit var bindSummary: TextView
-    private lateinit var bindChevron: android.widget.ImageView
     private lateinit var addressCount: TextView
     /**
      * The host-telemetry reader, and the views it paints.
@@ -63,14 +60,6 @@ class HomeFragment : Fragment() {
     private lateinit var telemetry: TelemetrySection
     private lateinit var telemetryList: LinearLayout
 
-    /**
-     * Whether the hero card's bind block is expanded.
-     *
-     * The start time is not kept here: [GatewayService.startedAt] owns it,
-     * because the gateway outlives this screen and a locally measured uptime
-     * would reset every time the operator switched tabs.
-     */
-    private var bindExpanded = false
     /**
      * The reachability section, and the address list above it. Two fields
      * rather than one because the address list is owned by this screen's own
@@ -113,11 +102,7 @@ class HomeFragment : Fragment() {
         portInput = view.findViewById(R.id.input_port)
         validationText = view.findViewById(R.id.validation_text)
         statusUptime = view.findViewById(R.id.status_uptime)
-        bindHeader = view.findViewById(R.id.bind_header)
-        bindHeader.setOnClickListener { setBindExpanded(!bindExpanded) }
-        bindFields = view.findViewById(R.id.bind_fields)
         bindSummary = view.findViewById(R.id.bind_summary)
-        bindChevron = view.findViewById(R.id.bind_chevron)
         addressCount = view.findViewById(R.id.address_count)
         // Run and Stop mirror the status card above them, so the operator never
         // reads "running" next to a Run button that says otherwise. One button
@@ -527,10 +512,10 @@ class HomeFragment : Fragment() {
      * is already running.
      *
      * The restart is the point of the button: a host or port change only takes
-     * effect on the next boot, so saving one while the gateway runs would leave
-     * the dashboard answering on the old address with no sign that anything had
-     * been written. Restarting is what the operator asked for by pressing
-     * "Save address" after editing it.
+     * effect on the next boot, so writing one while the gateway runs would
+     * leave the dashboard answering on the old address with no sign that
+     * anything had been written. Restarting is what the operator asked for by
+     * pressing Set after editing a field.
      */
     private fun save() {
         val problem = validate()
@@ -538,13 +523,18 @@ class HomeFragment : Fragment() {
             Toast.makeText(requireContext(), problem, Toast.LENGTH_LONG).show()
             return
         }
-        val config = GatewayConfig(requireContext())
         val wasRunning = GatewayService.isRunning()
+        val config = GatewayConfig(requireContext())
         config.host = hostInput.text.toString().trim()
         config.port = portInput.text.toString().trim()
+        if (wasRunning) {
+            // Restart is what applies the new address; without it the write is
+            // invisible until some later boot, which reads as a dead Set.
+            GatewayService.restart(requireContext())
+        }
         Toast.makeText(
             requireContext(),
-            "Address saved." + if (wasRunning) " The gateway is restarting." else "",
+            if (wasRunning) "Address set. The gateway is restarting." else "Address set.",
             Toast.LENGTH_SHORT,
         ).show()
         refreshValidation()
@@ -572,13 +562,12 @@ class HomeFragment : Fragment() {
         val problem = validate()
         validationText.visibility = if (problem == null) View.GONE else View.VISIBLE
         validationText.text = problem ?: ""
-        // The save bar appears only while there is something unsaved, compared
-        // against the persisted configuration rather than a dirty flag: a dirty
-        // flag would have to be set from every field and would go stale.
-        val config = GatewayConfig(requireContext())
-        val dirty = hostInput.text.toString().trim() != config.host ||
-            portInput.text.toString().trim() != config.portOrDefault().toString()
-        saveButton.visibility = if (dirty && problem == null) View.VISIBLE else View.GONE
+        // The Set button is always present: it is the only way to apply a
+        // changed host or port, and hiding it until the fields differ left the
+        // card with no affordance the first time the operator read it. It goes
+        // inert only while the values are invalid, where a tap could not be
+        // acted on.
+        saveButton.isEnabled = problem == null
     }
     private fun applyStatus(alive: Boolean) {
         // The System rows come from the gateway over HTTP, so they can only be
@@ -642,17 +631,6 @@ class HomeFragment : Fragment() {
             m > 0 -> getString(R.string.hero_uptime_minutes, m)
             else -> getString(R.string.hero_uptime_seconds, total)
         }
-    }
-    /** Opens or closes the bind block, rotating the chevron to agree with it. */
-    private fun setBindExpanded(expanded: Boolean) {
-        bindExpanded = expanded
-        bindFields.visibility = if (expanded) View.VISIBLE else View.GONE
-        bindChevron.rotation = if (expanded) 180f else 0f
-        bindChevron.contentDescription =
-            getString(if (expanded) R.string.action_collapse else R.string.action_expand)
-        // The save row is only reachable while the fields are open, so closing
-        // the block must not leave a dirty Save button floating on its own.
-        if (!expanded) saveButton.visibility = View.GONE
     }
     /**
      * Fills the address card: this device, the LAN, then whatever a connector

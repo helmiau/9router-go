@@ -184,15 +184,13 @@
             </LinearLayout>
 
             <!--
-              Bind address & port. Collapsed to one summary row by default,
-              following the reference screen: the address in use is what the
-              operator reads, and the two fields only need to be visible when
-              they are changing it. Expanding is the header row's own tap.
-
-              The host and port pair sit in one row (60/40, per the design
-              system's input-field spec) because they are one value on the
-              wire, and stacking them would suggest they are independent
-              settings.
+              Bind address & port. Always open, with a Set button: the two
+              fields are the one thing on this card an operator changes, and a
+              collapsed card hid them behind a tap that read as a summary
+              rather than a control. The host and port pair share one row
+              (60/40, per the design system's input-field spec) because they
+              are one value on the wire, and stacking them would suggest they
+              are independent settings.
             -->
             <LinearLayout
                 android:id="@+id/bind_card"
@@ -203,46 +201,25 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <LinearLayout
-                    android:id="@+id/bind_header"
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackground"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/touch_target_min"
-                    android:orientation="horizontal">
+                    android:text="@string/bind_heading"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/bind_heading"
-                        android:textAppearance="?attr/textAppearanceTitleSmall" />
-
-                    <TextView
-                        android:id="@+id/bind_summary"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?attr/textAppearanceMonoSmall" />
-
-                    <ImageView
-                        android:id="@+id/bind_chevron"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_marginStart="6dp"
-                        android:contentDescription="@string/action_expand"
-                        android:src="@drawable/ic_chevron_down" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/bind_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textAppearance="?attr/textAppearanceMonoSmall" />
 
                 <LinearLayout
                     android:id="@+id/bind_fields"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:orientation="horizontal"
-                    android:visibility="gone">
+                    android:orientation="horizontal">
 
                     <com.google.android.material.textfield.TextInputLayout
                         android:layout_width="0dp"
@@ -276,8 +253,10 @@
 
                 <!--
                   Inline validation, directly under the fields it answers, per
-                  the design system's input spec. Dirty tracking: the Save row
-                  appears only when a field differs from the active config.
+                  the design system's input spec. The Set button is always
+                  present rather than appearing on a dirty edit: it restarts
+                  the gateway so the new address takes effect, which is what
+                  the operator reaches for after changing a field.
                 -->
                 <TextView
                     android:id="@+id/validation_text"
@@ -294,8 +273,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="@string/action_save"
-                    android:visibility="gone" />
+                    android:text="@string/action_set_address" />
             </LinearLayout>
 
             <!--

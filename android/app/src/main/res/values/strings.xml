@@ -30,8 +30,6 @@
     <string name="address_kind_device">This device</string>
     <string name="bind_heading">Bind address &amp; port</string>
     <string name="action_copy">Copy address</string>
-    <string name="action_expand">Show bind fields</string>
-    <string name="action_collapse">Hide bind fields</string>
     <!-- The hero card's uptime line, "Up 3h 42m - 0 err" in the reference
          screen. The error count is not shown: this app has no per-session
          error counter to read, and a permanent "0 err" would be a number the
@@ -64,7 +62,7 @@
     <string name="action_run">Run</string>
     <string name="action_restart">Restart</string>
     <string name="action_stop">Stop</string>
-    <string name="action_save">Save address</string>
+    <string name="action_set_address">Set</string>
     <string name="action_logout">Logout</string>
     <string name="action_search">Search</string>
     <string name="action_account">Account</string>
