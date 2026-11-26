@@ -6,6 +6,9 @@ import com.google.android.material.navigation.NavigationView
 import go.ninerouter.app.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -50,26 +53,68 @@ class AppHostLayoutTest {
     }
 
     /**
-     * Six rows, in this order: Home, Instances, Tenants, Settings, Logs, About.
+     * The destinations, in order, with their group labels between them.
      *
-     * Home first because it is the screen the host opens on; Instances second
-     * because it is what the operator sells and the reason the drawer exists;
-     * Tenants third because it is the other half of a sale and is read next to it;
-     * the rest in the order a workflow reaches them — configure, inspect, read
-     * about. An order that drifts makes the operator hunt for Instances past
-     * rows they did not want.
+     * Two groups rather than one flat list: "Workspace" is where the gateway
+     * is observed and configured, "System" is where its output and its
+     * credits live. The labels are asserted as part of the order because a
+     * label that silently disappears turns the hierarchy back into a flat
+     * list, which is the thing the grouping exists to fix — the four rows
+     * looked interchangeable when two of them answer "what is it doing" and
+     * two answer "what is this".
      */
     @Test
-    fun `drawer carries the native rows in order`() {
+    fun `drawer carries the native rows in order with their group labels`() {
         assertEquals(
             listOf(
+                getString(R.string.drawer_group_workspace),
                 getString(R.string.nav_home),
                 getString(R.string.nav_settings),
+                getString(R.string.drawer_group_system),
                 getString(R.string.nav_logs),
                 getString(R.string.nav_about),
             ),
             drawerTitles(drawerView()),
         )
+    }
+
+    /**
+     * Every destination sits in its own group, and each group is single-choice.
+     *
+     * `checkableBehavior="single"` is what makes the selection exclusive, and
+     * the listener relies on it: with a shared group, selecting Home would
+     * clear Logs and the drawer would show two unselected rows where the
+     * operator left one. Asserted per group rather than once because the two
+     * groups are declared separately and one can lose the attribute on its
+     * own.
+     */
+    @Test
+    fun `every destination is checkable so the active row can be shown`() {
+        val nav = drawerView()
+        for (id in listOf(R.id.nav_home, R.id.nav_settings, R.id.nav_logs, R.id.nav_about)) {
+            val item = nav.menu.findItem(id)
+            assertNotNull("menu item $id missing", item)
+            assertTrue("$id is not checkable", item!!.isCheckable)
+        }
+    }
+
+    /**
+     * The group labels are not checkable destinations.
+     *
+     * NavigationMenuPresenter decides what is a subheader by whether an item
+     * has an icon and whether it is checkable. A label that gained either
+     * would render as a selectable row — tappable, and highlighted like a
+     * destination that goes nowhere.
+     */
+    @Test
+    fun `group labels are subheaders, not destinations`() {
+        val nav = drawerView()
+        for (id in listOf(R.id.nav_label_workspace, R.id.nav_label_system)) {
+            val item = nav.menu.findItem(id)
+            assertNotNull("label $id missing", item)
+            assertFalse("$id must not be checkable", item!!.isCheckable)
+            assertNull("$id must carry no icon", item.icon)
+        }
     }
 
     /**

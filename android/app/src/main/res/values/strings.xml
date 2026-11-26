@@ -432,6 +432,11 @@
          labels name destinations rather than actions: "Logs" is a place,
          "Refresh" is something done inside it. -->
     <string name="nav_dashboard">Dashboard</string>
+    <string name="drawer_group_workspace">Workspace</string>
+    <string name="drawer_group_system">System</string>
+    <string name="drawer_version_chip">v%1$s</string>
+    <string name="drawer_state_running">Serving</string>
+    <string name="drawer_state_stopped">Stopped</string>
     <string name="nav_home">Home</string>
     <string name="nav_api_keys">API Keys</string>
     <string name="nav_providers">Providers</string>

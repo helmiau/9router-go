@@ -52,6 +52,15 @@
              active tab indicators. -->
         <item name="colorPrimary">#E56A4A</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <!--
+             The accent as *text and icon ink*, for a surface that is itself
+             tinted with the accent. `colorPrimary` (#E56A4A) is a fill
+             colour: on the drawer's selected pill it measures 2.75:1 against
+             the light pill (#FBE9E4) and 4.14:1 against the dark one, both
+             under the 4.5:1 floor for body text. This is the same hue driven
+             darker until it clears that floor on its own pill: 4.75:1 light.
+          -->
+        <item name="colorAccentText">#B3441F</item>
         <item name="colorPrimaryContainer">#FFDBD2</item>
         <item name="colorOnPrimaryContainer">#3C0800</item>
         <!-- Semantic status signals, per the design system: running/loopback
@@ -115,6 +124,61 @@
     -->
     <style name="AppTheme.DrawerMenu" parent="AppTheme">
         <item name="android:listDivider">@android:color/transparent</item>
+        <!--
+          NavigationMenuPresenter renders a group label with
+          `?android:listPreferredItemHeightSmall` as a fixed height (see
+          design_navigation_item_subheader.xml), which on this device is 48dp:
+          the same height as a row it is supposed to introduce, so "Workspace"
+          and "System" read as items rather than as headings. 32dp is the
+          label height the rest of the app uses and is what turns them back
+          into headings.
+        -->
+        <item name="android:listPreferredItemHeightSmall">32dp</item>
+    </style>
+    <!--
+      The drawer's NavigationView styling: active pill, group subheaders, and
+      the row rhythm the rest of the app already uses.
+
+      Every value here answers a measured defect rather than a preference:
+
+      - `itemBackground`/`itemTextColor`/`itemIconTint` give the drawer the
+        active state it did not have. All five rows rendered #DEC0B8 whether
+        checked or not, so the operator had no way to tell which screen was
+        open (nav-state-active).
+      - `itemHorizontalPadding` 10dp is what insets the pill from the drawer's
+        16dp edge: the row's own background starts at the padding, so a
+        full-bleed band becomes an inset tab indicator.
+      - `itemMinHeight` 48dp meets the 48dp Android touch-target floor. The
+        default rows measured ~46dp, under it.
+      - `itemIconSize` 24dp matches the app bar and the footer, which were
+        already 24dp; the drawer's icons were the same 24dp vectors but the
+        rows carried their own default.
+      - `subheaderTextAppearance` is the only way to style the group labels,
+        since NavigationMenuPresenter renders them itself.
+    -->
+    <style name="AppTheme.DrawerNavigation" parent="Widget.Material3.NavigationView">
+        <item name="itemBackground">@drawable/bg_drawer_item</item>
+        <item name="itemTextColor">@color/drawer_item_text</item>
+        <item name="itemIconTint">@color/drawer_item_icon</item>
+        <item name="itemIconSize">24dp</item>
+        <item name="itemHorizontalPadding">10dp</item>
+        <item name="itemMinHeight">48dp</item>
+        <item name="itemTextAppearanceActiveBoldEnabled">true</item>
+        <item name="subheaderTextAppearance">@style/TextAppearance.App.DrawerGroup</item>
+        <item name="subheaderInsetStart">16dp</item>
+        <item name="subheaderInsetEnd">16dp</item>
+    </style>
+    <!--
+      The drawer's group labels: 11sp semibold, tracked out, muted. Small caps
+      spacing rather than a larger size, because a label louder than the rows
+      it introduces inverts the hierarchy it exists to create.
+    -->
+    <style name="TextAppearance.App.DrawerGroup" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">11sp</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_semibold</item>
+        <item name="android:letterSpacing">0.09</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
     <!--
       Theme for the in-app modals (Change Log, Donate). The default dialog

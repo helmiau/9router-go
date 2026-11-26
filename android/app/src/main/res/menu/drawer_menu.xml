@@ -1,25 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-  The drawer's rows.
+  The drawer's rows, grouped and labelled.
 
-  Home states what this device is serving; the three that follow configure or
-  inspect it. Every web dashboard page that used to be a row here is opened
-  from the Dashboard footer instead - the dashboard has its own sidebar, and a
-  row that only wraps a WebView of that sidebar is a second, worse copy of a
+  Two groups rather than one flat list of four. The split is the operator's
+  own vocabulary, not a screen count: "Workspace" is where the gateway is
+  observed and configured (Home states what this device serves; Settings
+  configures it), "System" is where its output and its credits live (Logs is
+  the gateway's own file, About is the build and the people behind it). A
+  flat list made the four look interchangeable when two of them answer
+  "what is it doing" and two answer "what is this".
+
+  The group labels are MenuItems rather than a custom view because
+  NavigationMenuPresenter turns any item with no icon and no checkable state
+  into a subheader, styled by `app:subheaderTextAppearance` — the only way to
+  get a real section label out of this widget without drawing a second
+  RecyclerView beside it.
+
+  Each group carries `android:checkableBehavior="single"` on its own, so
+  Home/Settings do not clear Logs/About when selected across the boundary.
+  It is one visual radio group; the listener in AppHostActivity owns the
+  actual screen switch.
+
+  Every web dashboard page that used to be a row here is opened from the
+  Dashboard footer instead — the dashboard has its own sidebar, and a row
+  that only wraps a WebView of that sidebar is a second, worse copy of a
   navigation that already exists.
 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <group android:id="@+id/group_main">
+
+    <group android:id="@+id/group_workspace_label">
+        <item
+            android:id="@+id/nav_label_workspace"
+            android:title="@string/drawer_group_workspace" />
+    </group>
+
+    <group
+        android:id="@+id/group_workspace"
+        android:checkableBehavior="single">
         <item
             android:id="@+id/nav_home"
             android:icon="@drawable/ic_nav_home"
             android:title="@string/nav_home" />
-    </group>
-
-    <group android:id="@+id/group_system">
         <item
             android:id="@+id/nav_settings"
             android:icon="@drawable/ic_nav_settings"
             android:title="@string/nav_settings" />
+    </group>
+
+    <group android:id="@+id/group_system_label">
+        <item
+            android:id="@+id/nav_label_system"
+            android:title="@string/drawer_group_system" />
+    </group>
+
+    <group
+        android:id="@+id/group_system"
+        android:checkableBehavior="single">
         <item
             android:id="@+id/nav_logs"
             android:icon="@drawable/ic_nav_logs"

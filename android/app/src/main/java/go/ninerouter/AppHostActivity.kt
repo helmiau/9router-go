@@ -49,6 +49,13 @@ class AppHostActivity : AppCompatActivity() {
     private lateinit var appBarSearch: ImageView
     private lateinit var appBarAccount: ImageView
 
+    // The drawer footer's Dashboard row. Kept as fields because the active
+    // state has to follow the screen: the row is not a menu item, so nothing
+    // sets its checked state for us.
+    private lateinit var drawerFooter: View
+    private lateinit var drawerFooterIcon: ImageView
+    private lateinit var drawerFooterLabel: TextView
+
     private var currentScreen = AppScreen.HOME
     private val permissionFlow by lazy { PermissionFlow(this) }
 
@@ -97,12 +104,23 @@ class AppHostActivity : AppCompatActivity() {
         }
         // The Dashboard shortcut is a pinned footer below the menu, not a menu
         // row: the dashboard is a full-screen surface, not one of the native
-        // screens, so it does not belong in the Main group.
-        findViewById<View>(R.id.drawer_footer_dashboard).setOnClickListener {
+        // screens, so it does not belong in either group.
+        drawerFooter = findViewById(R.id.drawer_footer_dashboard)
+        drawerFooterIcon = findViewById(R.id.drawer_footer_icon)
+        drawerFooterLabel = findViewById(R.id.drawer_footer_label)
+        drawerFooter.setOnClickListener {
             showDashboard()
             drawer.closeDrawers()
         }
-        installGroupSeparators()
+        bindDrawerHeader()
+
+        // The drawer's state row is a mirror of Home's hero card, so it is
+        // refreshed when the drawer becomes visible rather than polled: the
+        // drawer is closed most of the time and a second 1 Hz poller would
+        // wake the CPU for a view nobody is looking at.
+        drawer.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+            override fun onDrawerOpened(drawerView: View) = refreshDrawerState()
+        })
 
         if (savedInstanceState != null) {
             currentScreen = AppScreen.entries[
@@ -125,6 +143,82 @@ class AppHostActivity : AppCompatActivity() {
         }
 
         if (savedInstanceState == null) requestNotificationPermissionIfNeeded()
+    }
+
+    /**
+     * Fills the drawer header's version chip and gateway state row.
+     *
+     * The version comes from BuildConfig so the chip and About can never
+     * disagree; the state is painted by [refreshDrawerState] and only needs
+     * a first value here so the row is never blank in the instant before the
+     * drawer opens.
+     */
+    private fun bindDrawerHeader() {
+        // The header is inflated by NavigationView from `app:headerLayout`, so
+        // its ids are reachable only through getHeaderView — an Activity-level
+        // findViewById does not descend into a child view's inflated header and
+        // returns null, which took the activity down on a NullPointerException
+        // the first time this ran.
+        val header = navigation.getHeaderView(0)
+        header.findViewById<TextView>(R.id.drawer_version).text =
+            getString(R.string.drawer_version_chip, BuildConfig.GATEWAY_VERSION)
+        refreshDrawerState()
+    }
+
+    /**
+     * Paints the drawer's gateway state: a coloured dot plus a word.
+     *
+     * The word is not decoration. A dot alone carries its meaning in colour,
+     * which is the one channel a colourblind operator cannot read, and the
+     * two states that matter here (serving / stopped) are exactly the pair
+     * that reads as green/red. The label is what makes the dot legible; the
+     * colour only makes it fast for everyone else.
+     *
+     * Called when the drawer opens rather than on a timer: the drawer is
+     * closed most of the time, and Home's poller already owns the live view.
+     */
+    private fun refreshDrawerState() {
+        val alive = runCatching { GatewayService.isRunning() }.getOrDefault(false)
+        val header = navigation.getHeaderView(0)
+        val dot = header.findViewById<View>(R.id.drawer_state_dot)
+        val label = header.findViewById<TextView>(R.id.drawer_state_label)
+        dot.setBackgroundResource(
+            if (alive) R.drawable.bg_status_dot_ok else R.drawable.bg_status_dot_idle,
+        )
+        label.setText(
+            if (alive) R.string.drawer_state_running else R.string.drawer_state_stopped,
+        )
+    }
+
+    /**
+     * Marks the drawer's Dashboard footer as the active row, or clears it.
+     *
+     * The footer is a plain view, not a MenuItem, so `setCheckedItem` does not
+     * reach it and nothing else would ever set its state — it would have been
+     * the one row in the drawer that never showed where the operator was.
+     * The tint and the label colour are set here from the same two theme
+     * attributes the menu rows use, so the footer and the rows agree in both
+     * themes.
+     */
+    private fun setDashboardFooterChecked(checked: Boolean) {
+        if (!::drawerFooter.isInitialized) return
+        // colorAccentText, not colorPrimary: the footer's checked plate is
+        // tinted with the accent, and the accent on its own tint is 2.75:1 in
+        // light mode — under the 4.5:1 floor. See drawer_item_text.xml.
+        val accent = com.google.android.material.color.MaterialColors.getColor(
+            this, R.attr.colorAccentText, android.graphics.Color.GRAY,
+        )
+        val muted = com.google.android.material.color.MaterialColors.getColor(
+            this, com.google.android.material.R.attr.colorOnSurfaceVariant, android.graphics.Color.GRAY,
+        )
+        val color = if (checked) accent else muted
+        drawerFooterIcon.setColorFilter(color)
+        drawerFooterLabel.setTextColor(color)
+        drawerFooter.background = if (checked) {
+            androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_drawer_footer_selected)
+        } else {
+            null
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -161,6 +255,7 @@ class AppHostActivity : AppCompatActivity() {
     /** Shows the dashboard full-screen. Replaces the app bar and container. */
     fun showDashboard() {
         appBar.visibility = View.GONE
+        setDashboardFooterChecked(true)
         val existing = supportFragmentManager.findFragmentByTag(TAG_DASHBOARD) as? DashboardFragment
         val fragment = existing ?: DashboardFragment().also {
             it.onExitListener = { showAppScreen(currentScreen, reselect = true) }
@@ -193,6 +288,7 @@ class AppHostActivity : AppCompatActivity() {
             }
             navigation.setCheckedItem(id)
         }
+        setDashboardFooterChecked(false)
         updateSubtitle(screen)
     }
 

@@ -1,10 +1,27 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  The drawer's header: the brand block only.
-  The operator-console cards (endpoint/TCP, gateway state, telemetry) were
-  removed - the endpoint, the gateway state and the usage figures all live
-  on Home, where the operator actually works, and a second copy in the
-  drawer was a second place for the two to drift.
+<?xml version="1.0" encoding="utf-8"?><!--
+  The drawer's header: brand block plus a version chip and a live gateway
+  state dot.
+
+  Three things here, in reading order, because that is the order the operator
+  asks them:
+
+  1. What am I looking at — the mark and the product name.
+  2. What build is this — a version chip in the mono face, the same
+     information About shows, moved to where it is seen on every open instead
+     of one screen deeper.
+  3. Is the thing actually running — a status dot with a word, not a colour
+     alone (a dot with no label is colour-only meaning, and colour is exactly
+     what a colourblind operator cannot read). AppHostActivity sets both from
+     the gateway's own state, so this is a mirror of Home's hero card, not a
+     second source of truth.
+
+  The state row is inside the header rather than in the menu because it is
+  not a destination: nothing happens when it is tapped. A menu row that does
+  nothing is the worse lie.
+
+  The operator-console cards that used to live here (endpoint/TCP, telemetry)
+  stay removed — they live on Home, where the operator works, and a second
+  copy is a second place for the two to drift.
 -->
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
@@ -13,20 +30,25 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="16dp"
+    android:paddingTop="20dp"
+    android:paddingBottom="14dp">
+
     <!-- Brand block. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
         <FrameLayout
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="@drawable/bg_tile_primary">
-            <!-- Fills the tile: the mark's baked scale (0.62, measured) makes it
-                 span 40% of the tile — the same ratio the launcher icon shows,
-                 since the 32dp crop made it read 35% smaller than the app icon. -->
+
+            <!-- The mark fills 78% of the tile: ic_logo_mark is baked at that
+                 scale, so match_parent shows it at the intended size and the
+                 tile's own 14dp corner supplies the inset. -->
             <ImageView
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -35,42 +57,79 @@
                 android:src="@drawable/ic_logo_mark"
                 app:tint="#FFFFFF" />
         </FrameLayout>
-        <!-- The version badge is a chip the design system renders next to
-             the app name; the value comes from BuildConfig. -->
+
+        <!--
+          Name and subtitle take the full remaining width, and the version
+          chip sits on the state row below rather than beside them. Beside
+          them it reserved ~110dp and "9router-go" wrapped onto a second line
+          ("9router-g" / "o") on a 720px-wide drawer: the title is the one
+          string that must never be broken.
+        -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:orientation="vertical">
+
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/plus_jakarta_sans_semibold"
                 android:letterSpacing="-0.01"
                 android:text="@string/app_name"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="20sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
+
             <TextView
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/plus_jakarta_sans_regular"
                 android:text="@string/drawer_subtitle"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
-    <!-- The brand block's underline. It belongs to the header's own vertical
-         root, NOT inside the horizontal brand row: inside a horizontal
-         LinearLayout a `match_parent`-width View competes with the weighted
-         title block for the row's width and forces the header to measure
-         taller than its content, which is what pushed the menu out of the
-         drawer. Same colour and inset as the ItemDecoration draws, so the two
-         rules read as one system. -->
-    <View
+
+    <!-- Gateway state: dot + word. Set by AppHostActivity from the same
+         source Home's hero card uses. -->
+    <LinearLayout
+        android:id="@+id/drawer_state_row"
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginTop="16dp"
-        android:background="#40757575" />
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/drawer_state_dot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:background="@drawable/bg_status_dot_idle" />
+
+        <TextView
+            android:id="@+id/drawer_state_label"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:fontFamily="@font/plus_jakarta_sans_medium"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp" />
+
+        <!-- Version chip. Mono, because a version is a number to compare, not
+             prose to read; monospaced digits keep it from shifting as the
+             value changes. Text is set from BuildConfig.GATEWAY_VERSION. -->
+        <TextView
+            android:id="@+id/drawer_version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_drawer_version_chip"
+            android:fontFamily="@font/jetbrains_mono_regular"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="10sp" />
+    </LinearLayout>
 </LinearLayout>
