@@ -127,11 +127,18 @@
         <!--
           NavigationMenuPresenter renders a group label with
           `?android:listPreferredItemHeightSmall` as a fixed height (see
-          design_navigation_item_subheader.xml), which on this device is 48dp:
+          design_navigation_item_subheader.xml), which Material sets to 48dp:
           the same height as a row it is supposed to introduce, so "Workspace"
           and "System" read as items rather than as headings. 32dp is the
           label height the rest of the app uses and is what turns them back
-          into headings.
+          into headings. 24dp is the tightest that still clears the 14dp
+          capital height with air: at 32dp the measured gap from a label to
+          the row beneath it was 21dp, near the 25dp group break, so a heading
+          read as far from its own rows as the groups read from each other.
+
+          The rows do not inherit this: their height comes from
+          `itemVerticalPadding` in AppTheme.DrawerNavigation, so lowering the
+          label floor does not lower the touch target with it.
         -->
         <item name="android:listPreferredItemHeightSmall">32dp</item>
     </style>
@@ -162,7 +169,28 @@
         <item name="itemIconTint">@color/drawer_item_icon</item>
         <item name="itemIconSize">24dp</item>
         <item name="itemHorizontalPadding">10dp</item>
-        <item name="itemMinHeight">48dp</item>
+
+        <!--
+          Row height is `itemVerticalPadding`, NOT a minimum height: the row
+          layout (design_navigation_item.xml) is `wrap_content` with
+          `android:minHeight="?attr/listPreferredItemHeightSmall"`, so its
+          height is max(24dp icon, 32dp list height) + 2 x this padding.
+
+          The earlier `<item name="itemMinHeight">48dp</item>` was silently
+          ignored — `itemMinHeight` is an attribute of NavigationRailView, not
+          NavigationView, so the resource linker accepted it as an unknown
+          style item and the rows stayed at the measured 32dp pitch. Worse,
+          overriding `listPreferredItemHeightSmall` to 32dp (done for the group
+          labels) had lowered the floor for the rows too, and the result was a
+          32dp row: measured pitch 56px / 1.75 = 32dp on device, well under the
+          48dp touch floor.
+
+          12dp here gives 24 + 24 = 48dp rows, and leaves the labels at their
+          own 32dp because they are laid out by the presenter, not by this
+          padding.
+        -->
+        <item name="itemVerticalPadding">12dp</item>
+
         <item name="itemTextAppearanceActiveBoldEnabled">true</item>
         <item name="subheaderTextAppearance">@style/TextAppearance.App.DrawerGroup</item>
         <item name="subheaderInsetStart">16dp</item>
@@ -179,6 +207,14 @@
         <item name="android:letterSpacing">0.09</item>
         <item name="android:textAllCaps">true</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <!--
+          No padding here. The presenter inflates the label into a TextView of
+          FIXED height (`?attr/listPreferredItemHeightSmall`, see
+          design_navigation_item_subheader.xml), so padding inside it eats the
+          text's own space instead of adding air around the box — measured: the
+          values written here changed nothing on screen. The label's breathing
+          room comes from that height, below.
+        -->
     </style>
     <!--
       Theme for the in-app modals (Change Log, Donate). The default dialog

@@ -90,6 +90,38 @@ class DrawerContrastTest {
     }
 
     /**
+     * A drawer row is at least 48dp tall.
+     *
+     * This is the floor the first version missed, and it missed it in a way no
+     * build or screenshot reports: `<item name="itemMinHeight">48dp</item>` was
+     * written into the style, the resource linker accepted it (itemMinHeight is
+     * NavigationRailView's attribute, so it is an unknown-but-legal style item
+     * for this view), and the rows stayed at a measured 32dp pitch. The height
+     * actually comes from the row's own vertical padding around a 24dp icon, so
+     * that is what this asserts.
+     */
+    @Test
+    fun `drawer rows meet the 48dp touch target`() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme_DrawerNavigation)
+        val attrs = context.obtainStyledAttributes(
+            null,
+            intArrayOf(com.google.android.material.R.attr.itemVerticalPadding, com.google.android.material.R.attr.itemIconSize),
+        )
+        try {
+            val verticalPadding = attrs.getDimensionPixelSize(0, 0)
+            val iconSize = attrs.getDimensionPixelSize(1, 0)
+            val density = context.resources.displayMetrics.density
+            val rowHeightDp = (iconSize + 2 * verticalPadding) / density
+            assertTrue(
+                "row measures ${'$'}rowHeightDp dp (icon + 2x vertical padding), needs >= 48dp",
+                rowHeightDp >= 48f,
+            )
+        } finally {
+            attrs.recycle()
+        }
+    }
+
+    /**
      * The state row never carries its meaning in the dot alone.
      *
      * Both states must resolve to a non-empty label, because the dot is a
