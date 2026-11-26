@@ -135,6 +135,69 @@ class TunnelApiClient(context: Context) {
      */
     suspend fun repairOrigin(): Result = call("api/tunnel/repair-origin", JSONObject())
 
+
+    /**
+     * Starts the embedded Tailscale node and its Funnel.
+     *
+     * [authKey] is required by the gateway in this build: a userspace node
+     * started from an app has no browser to open a login URL in, so the key is
+     * the only way it can authenticate. Passing an empty one is refused
+     * server-side with the reason, which is why the caller checks first.
+     *
+     * Long timeout: the node's `Up()` is a control-plane round trip and the
+     * Funnel listener is not available until it finishes.
+     */
+    suspend fun tailscaleEnable(authKey: String): Result = call(
+        path = "api/tunnel/tailscale-enable",
+        body = JSONObject().apply { if (authKey.isNotBlank()) put("authKey", authKey) },
+        long = true,
+    )
+
+    /** Stops the embedded node. */
+    suspend fun tailscaleDisable(): Result = call("api/tunnel/tailscale-disable", JSONObject())
+
+    /** What the gateway can tell this app about its Tailscale node. */
+    data class TailscaleState(
+        val installed: Boolean,
+        val loggedIn: Boolean,
+        val embedded: Boolean,
+        val tunnelUrl: String,
+        /** "funnel" (public) or "tailnet" (operator's devices only), or "". */
+        val mode: String,
+        /**
+         * Whether the gateway answered at all.
+         *
+         * Without it "no embedded Tailscale" and "the gateway was not up yet"
+         * are the same four false fields, and the card told an operator whose
+         * gateway was still booting that their build was the wrong one. The
+         * screen repaints on every refresh now, so this is what lets it say
+         * "waiting" instead of a wrong permanent verdict.
+         */
+        val reachable: Boolean,
+    )
+
+    /**
+     * Reads the Tailscale node's state.
+     *
+     * [embedded] is the interesting field on this platform: it says the binary
+     * carries its own node, which is what makes the card usable at all. A
+     * device with no embedded node and no CLI would otherwise offer a Start
+     * button that can only fail.
+     */
+    suspend fun tailscaleCheck(): TailscaleState = withContext(Dispatchers.IO) {
+        when (val r = api.get("api/tunnel/tailscale-check")) {
+            is ApiClient.Result.Ok -> TailscaleState(
+                installed = r.body.optBoolean("installed"),
+                loggedIn = r.body.optBoolean("loggedIn"),
+                embedded = r.body.optBoolean("embedded"),
+                tunnelUrl = r.body.optString("tunnelUrl"),
+                mode = r.body.optString("mode"),
+                reachable = true,
+            )
+            else -> TailscaleState(false, false, false, "", mode = "", reachable = false)
+        }
+    }
+
     /**
      * Reads the live tunnel state.
      *
@@ -224,6 +287,7 @@ data class TunnelStatus(
 ) {
     /** The address to show the operator: public if there is one, else the tunnel URL. */
     val address: String get() = publicUrl.ifBlank { tunnelUrl }
+
     /** True when the connector is up and answering. */
     val live: Boolean get() = enabled && running && error.isBlank()
 

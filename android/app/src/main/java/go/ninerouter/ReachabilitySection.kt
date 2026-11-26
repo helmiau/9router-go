@@ -54,6 +54,14 @@ class ReachabilitySection(
     private val scope: CoroutineScope,
     private val root: View,
     private val launchers: BackupLaunchers = NoopLaunchers,
+    /**
+     * Called whenever the set of live addresses changes, so the host's
+     * address card can be redrawn. The card is above this section and reads
+     * [tailscaleUrl]/[lastStatus]; without this it would be drawn once, before
+     * the first Tailscale probe had answered, and the tailnet row would never
+     * appear however long the node stayed up.
+     */
+    private val onAddressesChanged: () -> Unit = {},
 ) {
     private val api = TunnelApiClient(host)
     private val cfDot: View = root.findViewById(R.id.cf_dot)
@@ -104,6 +112,32 @@ class ReachabilitySection(
      * coroutines on two routes, and they do not finish in a fixed order.
      */
     private var currentStatus = TunnelStatus()
+    /**
+     * The embedded Tailscale node's URL when the card shows it running, else
+     * empty. The host's address card uses it: a tailnet-only node is a real
+     * "Internet" address for the operator's other devices, and the card must
+     * not show a dead Cloudflare alias in its place.
+     */
+    var tailscaleUrl: String = ""
+        private set
+
+    /**
+     * The Tailscale card's views.
+     *
+     * Separate from the Cloudflare fields above because they are a separate
+     * connector with a separate credential: the gateway carries its own
+     * userspace Tailscale node in the Android build, and the only thing it
+     * needs from this screen is an auth key.
+     */
+    private val tsDot: View = root.findViewById(R.id.ts_dot)
+    private val tsStateText: TextView = root.findViewById(R.id.ts_state)
+    private val tsUrlText: TextView = root.findViewById(R.id.ts_url)
+    private val tsKeyField: TextInputEditText = root.findViewById(R.id.ts_key)
+    private val tsKeyLayout: TextInputLayout = root.findViewById(R.id.ts_key_layout)
+    private val tsNoteText: TextView = root.findViewById(R.id.ts_note)
+    private val tsErrorText: TextView = root.findViewById(R.id.ts_error)
+    private val tsEnableButton: Button = root.findViewById(R.id.button_ts_enable)
+    private val tsDisableButton: Button = root.findViewById(R.id.button_ts_disable)
 
     /**
      * The last status this section read, for the address card above it.
@@ -133,6 +167,14 @@ class ReachabilitySection(
         hintText.setText(R.string.tunnel_hint_quick)
         modeGroup.check(R.id.tunnel_mode_quick)
         render(TunnelStatus())
+        tsEnableButton.setOnClickListener { startTailscale() }
+        tsDisableButton.setOnClickListener { stopTailscale() }
+        // A build without tsnet cannot bring a node up at all, so the card says
+        // so and disables the controls rather than offering a button whose only
+        // outcome is an error. Checked once on attach: the answer is a property
+        // of the binary, not of the gateway's state, so it cannot change while
+        // the screen is open.
+        scope.launch { renderTailscaleSupport() }
     }
 
     // ---------------------------------------------------------------- state
@@ -154,6 +196,11 @@ class ReachabilitySection(
      */
     fun refresh(autoStart: Boolean = true) {
         scope.launch {
+            // Repainted on every refresh, not only on attach: the first read
+            // usually lands while the gateway is still booting, and the card
+            // has to correct itself once it answers. The cost is one small GET
+            // on a poll that already makes two.
+            if (!busy) renderTailscaleSupport()
             val status = api.status()
             lastKnownLive = status.live
             render(status)
@@ -251,6 +298,198 @@ class ReachabilitySection(
      *
      * One connector, one button: whether it is running decides the label.
      */
+    // ------------------------------------------------------------- tailscale
+    /**
+     * Reads whether this build carries an embedded node and paints the card.
+     *
+     * [TunnelApiClient.TailscaleState.embedded] is the load-bearing field: it
+     * comes from the gateway binary, which knows whether it was built with the
+     * `tsnet` tag. A desktop build answers false and the card explains that
+     * Tailscale there is the operator's own daemon, not this screen's job.
+     */
+    private suspend fun renderTailscaleSupport() {
+        val state = api.tailscaleCheck()
+        if (!state.reachable) {
+            // The gateway had not finished booting when this ran. Saying
+            // "this build has no embedded Tailscale" here was wrong and
+            // permanent: it told an operator with a perfectly good build that
+            // their APK was the problem, and nothing repainted it because the
+            // check only ran once on attach.
+            tsNoteText.setText(R.string.tailscale_waiting)
+            return
+        }
+        if (!state.embedded) {
+            tsEnableButton.isEnabled = false
+            tsDisableButton.isEnabled = false
+            tsKeyLayout.isEnabled = false
+            tsErrorText.visibility = View.GONE
+            tsNoteText.setText(R.string.tailscale_unavailable)
+            return
+        }
+        // Reachable and embedded: a later read may arrive after an earlier one
+        // had already disabled the controls, so the enabled state is set here
+        // rather than only where it is disabled.
+        tsEnableButton.isEnabled = true
+        tsDisableButton.isEnabled = true
+        tsKeyLayout.isEnabled = true
+        tsNoteText.setText(R.string.tailscale_key_note)
+        // An embedded node that is already running has its URL in the same
+        // answer, so the card comes back correct after a restart without a
+        // second round trip.
+        if (state.tunnelUrl.isNotEmpty()) {
+            showTailscaleUrl(state.tunnelUrl, state.mode)
+        } else {
+            // Checked on every refresh, not only on attach: a node stopped by
+            // the gateway restarting must stop being advertised here, or the
+            // card keeps a URL that no longer resolves.
+            renderTailscaleOff()
+            tsNoteText.setText(R.string.tailscale_key_note)
+        }
+    }
+
+    /**
+     * Prints the address and says which reachability it is.
+     *
+     * A tailnet-only node still counts as running, but its URL cannot be handed
+     * to anyone outside the operator's tailnet. Showing the address without
+     * that distinction is the one wrong impression this card can give, so the
+     * note line carries it.
+     */
+    private fun showTailscaleUrl(url: String, mode: String) {
+        tsUrlText.text = url
+        tsUrlText.visibility = View.VISIBLE
+        tsStateText.setText(R.string.tunnel_connector_running)
+        tsDot.setBackgroundResource(R.drawable.status_dot_running)
+        tsNoteText.setText(
+            if (mode == "tailnet") {
+                R.string.tailscale_mode_tailnet
+            } else {
+                R.string.tailscale_mode_public
+            },
+        )
+        // A running node makes "Start" the wrong verb: pressing it again would
+        // tear down and re-create a node that is already serving, and the
+        // operator would read the reconnect as a failure. Stop carries the
+        // action that is actually available.
+        tsEnableButton.isEnabled = false
+        tsDisableButton.isEnabled = true
+        // The key is no longer needed once a node exists: it is stored on the
+        // gateway so the node can re-authenticate, and an empty field is the
+        // honest state for a credential that has been accepted.
+        tsKeyField.setText("")
+        tailscaleUrl = url
+        renderLocalOnlyWarning(currentStatus)
+        onAddressesChanged()
+    }
+
+    /**
+     * Starts the node with the key in the field.
+     *
+     * The key is required, and the check happens here rather than being left to
+     * the gateway: an embedded node has no browser to complete a login in, so an
+     * empty key is not "start it and finish later", it is a request that can
+     * only fail. Saying that in place is cheaper than a round trip that returns
+     * the same thing.
+     */
+    private fun startTailscale() {
+        if (busy) return
+        val key = tsKeyField.text?.toString()?.trim().orEmpty()
+        if (key.isEmpty()) {
+            showTailscaleError(host.getString(R.string.tailscale_needs_key))
+            return
+        }
+        busy = true
+        tsErrorText.visibility = View.GONE
+        tsEnableButton.isEnabled = false
+        tsStateText.setText(R.string.tunnel_connector_starting)
+        scope.launch {
+            try {
+                when (val r = api.tailscaleEnable(key)) {
+                    is TunnelApiClient.Result.Ok -> {
+                        // The key is cleared once accepted: it stays in the
+                        // gateway's settings so the node can re-authenticate,
+                        // and leaving it on screen would put a credential in
+                        // front of whoever looks at the phone next.
+                        tsKeyField.setText("")
+                        tsErrorText.visibility = View.GONE
+                        val state = api.tailscaleCheck()
+                        if (state.tunnelUrl.isNotEmpty()) {
+                            showTailscaleUrl(state.tunnelUrl, state.mode)
+                        } else {
+                            renderTailscaleSupport()
+                        }
+                    }
+                    is TunnelApiClient.Result.NeedsAction -> {
+                        if (r.actionUrl.isNotEmpty()) {
+                            host.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.actionUrl)))
+                        }
+                        showTailscaleError(
+                            if (r.actionUrl.contains("settings/features", ignoreCase = true)) {
+                                host.getString(R.string.tailscale_funnel_off)
+                            } else {
+                                r.message
+                            },
+                        )
+                        renderTailscaleOff()
+                    }
+                    is TunnelApiClient.Result.Refused -> {
+                        showTailscaleError(r.message)
+                        renderTailscaleOff()
+                    }
+                    is TunnelApiClient.Result.Unauthorized -> {
+                        showTailscaleError(r.message)
+                        renderTailscaleOff()
+                    }
+                    is TunnelApiClient.Result.Unreachable -> {
+                        showTailscaleError(r.reason)
+                        renderTailscaleOff()
+                    }
+                }
+            } finally {
+                busy = false
+                tsEnableButton.isEnabled = true
+            }
+        }
+    }
+
+    /** Stops the node. Safe when nothing is running. */
+    private fun stopTailscale() {
+        if (busy) return
+        busy = true
+        tsDisableButton.isEnabled = false
+        scope.launch {
+            try {
+                when (val r = api.tailscaleDisable()) {
+                    is TunnelApiClient.Result.Ok -> renderTailscaleOff()
+                    is TunnelApiClient.Result.Refused -> showTailscaleError(r.message)
+                    is TunnelApiClient.Result.Unauthorized -> showTailscaleError(r.message)
+                    is TunnelApiClient.Result.Unreachable -> showTailscaleError(r.reason)
+                    is TunnelApiClient.Result.NeedsAction -> showTailscaleError(r.message)
+                }
+            } finally {
+                busy = false
+                tsDisableButton.isEnabled = true
+            }
+        }
+    }
+
+    private fun renderTailscaleOff() {
+        tsUrlText.visibility = View.GONE
+        tsStateText.setText(R.string.tunnel_connector_off)
+        tsDot.setBackgroundResource(R.drawable.status_dot_stopped)
+        val wasAdvertised = tailscaleUrl.isNotEmpty()
+        tailscaleUrl = ""
+        tsEnableButton.isEnabled = true
+        tsDisableButton.isEnabled = true
+        renderLocalOnlyWarning(currentStatus)
+        if (wasAdvertised) onAddressesChanged()
+    }
+
+    private fun showTailscaleError(message: String) {
+        tsErrorText.text = message
+        tsErrorText.visibility = View.VISIBLE
+    }
+
     private fun onCloudflareToggle() {
         if (busy) return
         scope.launch {
@@ -714,6 +953,10 @@ class ReachabilitySection(
             url = cfUrlText,
             button = cfToggleButton,
             live = status.live,
+            // The alias, when one exists: it is the address the operator can
+            // hand out and keep, and it answers (measured: `/` returns 200 on
+            // r<id>.abc-tunnel.us while the tunnel is up). The trycloudflare
+            // hostname rotates on every reconnect, so it is the fallback only.
             address = status.address,
         )
         // Only a running tunnel has an ingress rule to repoint.
@@ -760,7 +1003,11 @@ class ReachabilitySection(
      * about a gateway that is being published.
      */
     private fun renderLocalOnlyWarning(status: TunnelStatus) {
-        val localOnly = !status.live
+        // An embedded Tailscale node publishes the gateway just as a
+        // Cloudflare connector does, and it does not set the fields [live]
+        // reads. Leaving it out told an operator with a working tailnet URL on
+        // screen that the gateway was reachable only from this device.
+        val localOnly = !status.live && tailscaleUrl.isEmpty()
         if (!localOnly) {
             localOnlyWarning.visibility = View.GONE
             return

@@ -142,6 +142,12 @@ class GatewayConfig(context: Context) {
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
+        /**
+         * The wildcard bind. Named rather than inlined at the switch, because
+         * "anything that is not loopback" is what the stored value means and
+         * the two constants have to agree for that reading to hold.
+         */
+        const val LAN_HOST = "0.0.0.0"
         const val DEFAULT_PORT = 20130
 
         const val TUNNEL_NONE = "none"

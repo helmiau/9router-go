@@ -141,7 +141,13 @@ class GatewayService : Service() {
      * [stopGateway]'s own deadline.
      */
     private fun restartGateway() {
-        stopGateway()
+        // stopService = false. stopGateway ends with stopSelf(), which tells the
+        // system this service has nothing left to do - and on a restart there
+        // is: the new child is started on the very next line. Measured on
+        // device, calling it here left the gateway dead after a Set: the log
+        // showed "Server stopped gracefully" and no new start, while the
+        // preference the operator had just written was never applied.
+        stopGateway(stopService = false)
         startGateway()
     }
 
@@ -196,10 +202,17 @@ class GatewayService : Service() {
             Thread {
                 try {
                     val code = started.waitFor()
-                    InstanceRegistry.remove()
-                    updateNotification(getString(R.string.gateway_stopped))
-                    AppLog.w("GatewayService", "gateway exited with code $code")
-                    stopSelf()
+                    // Only the current child may report its exit. A restart
+                    // leaves this thread parked on the replaced process; when
+                    // it finally wakes it must not clear or stop a child that
+                    // is now the live one.
+                    if (!InstanceRegistry.removeIfCurrent(started)) {
+                        AppLog.w("GatewayService", "replaced gateway exited with code $code")
+                    } else {
+                        updateNotification(getString(R.string.gateway_stopped))
+                        AppLog.w("GatewayService", "gateway exited with code $code")
+                        stopSelf()
+                    }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
@@ -262,12 +275,19 @@ class GatewayService : Service() {
      * Caught and logged as a failed stop, that exception made every stop fall
      * back to destroy() and cut a SQLite write mid-transaction.
      */
-    private fun stopGateway() {
+    private fun stopGateway(stopService: Boolean = true) {
         val current = InstanceRegistry.process
         if (current == null) {
-            stopSelf()
+            if (stopService) stopSelf()
             return
         }
+        // Release the claim before the shutdown, not after. The waiter thread
+        // for this child is parked in waitFor() and wakes the moment the
+        // gateway exits - which is before startGateway registers the
+        // replacement. A claim released afterwards let that waiter win the
+        // race and stopSelf(), so the restart ended with no service to run the
+        // new child.
+        InstanceRegistry.removeIfCurrent(current)
 
         val port = GatewayConfig(this).portOrDefault()
 
@@ -296,9 +316,10 @@ class GatewayService : Service() {
             AppLog.w("GatewayService", "gateway did not acknowledge the stop; process destroyed")
         }
 
-        InstanceRegistry.remove()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (stopService) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     /**

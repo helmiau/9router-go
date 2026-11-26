@@ -219,27 +219,39 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
+
+                    <!--
+                      A switch, not a free-text host. There are exactly two
+                      addresses with different meaning here - loopback (this
+                      device only) and 0.0.0.0 (the local network too) - and a
+                      text field accepted anything, including a typo that
+                      failed to bind or an interface address that silently
+                      stopped working when Wi-Fi changed. The trade-off the
+                      switch names is the real one: a wildcard bind serves the
+                      dashboard to every device on the network, so the password
+                      is the only thing guarding it.
+                    -->
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_lan"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/bind_lan_label"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="32dp"
+                        android:text="@string/bind_lan_hint"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
 
                     <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="60"
-                        android:hint="@string/field_host"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/input_host"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="text" />
-                    </com.google.android.material.textfield.TextInputLayout>
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="40"
+                        android:layout_marginTop="16dp"
                         android:hint="@string/field_port"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
 
@@ -284,8 +296,23 @@
               same job - a separate screen would have meant reading an address
               above and walking to another screen to change it.
             -->
+            <!--
+              12dp, the same step the rest of this screen uses between cards
+              (Addresses -> Bind address is 12dp). A larger gap here made the
+              tunnel block read as a separate group rather than the next card
+              in the same list.
+
+              layout_width/height are REQUIRED on an <include> tag, not
+              decoration: Android applies the tag's own android:layout_*
+              attributes only when both dimensions are declared. Without them
+              the marginTop below is silently dropped and the included card
+              sits flush against Bind address.
+            -->
             <include
                 android:id="@+id/reachability"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
                 layout="@layout/view_reachability" />
             <!--
               Host Diagnostics - the numbers the dashboard has no route for.

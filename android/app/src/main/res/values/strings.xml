@@ -48,6 +48,7 @@
     <string name="address_kind_this_device">This device</string>
     <string name="address_kind_same_network">Same network</string>
     <string name="address_kind_internet">Internet</string>
+    <string name="address_kind_tailnet">Tailnet</string>
     <string name="gateway_starting">Gateway %1$s starting…</string>
     <string name="gateway_running">Gateway running</string>
     <string name="gateway_stopped">Gateway stopped</string>
@@ -57,7 +58,8 @@
 
     <!-- Settings -->
     <string name="section_configuration">Configuration</string>
-    <string name="field_host">Bind host</string>
+    <string name="bind_lan_label">Reachable on this network</string>
+    <string name="bind_lan_hint">Binds 0.0.0.0 as well as loopback, so other devices on this Wi-Fi can open the dashboard. Anyone on the network can try to sign in, so keep a dashboard password set. Turn this off to serve this device only.</string>
     <string name="field_port">Port</string>
     <string name="action_run">Run</string>
     <string name="action_restart">Restart</string>
@@ -805,4 +807,23 @@
     <string name="donate_releases_sub">Latest releases &amp; changelog</string>
     <string name="donate_telegram_title">Telegram Group</string>
     <string name="donate_telegram_sub">Release notes, questions, provider issues</string>
+
+    <!--
+      Tailscale. The gateway carries a userspace Tailscale node in the Android
+      build (internal/tunnel/tsnet_embedded.go), so this is not a path to a
+      binary the device does not have: it is the node's own auth key.
+    -->
+    <string name="tailscale_heading">Tailscale</string>
+    <string name="tailscale_body">Publishes this gateway on your tailnet and the internet through Tailscale Funnel. Needs an auth key: an embedded node cannot open a browser login.</string>
+    <string name="tailscale_key_hint">Auth key (tskey-auth-…)</string>
+    <string name="tailscale_enable">Start Tailscale</string>
+    <string name="tailscale_disable">Stop Tailscale</string>
+    <string name="tailscale_unavailable">This build has no embedded Tailscale.</string>
+    <string name="tailscale_waiting">Waiting for the gateway to answer…</string>
+    <!-- Two reachabilities look alike in a URL field, so the label says which one this is. A tailnet address cannot be opened by a customer. -->
+    <string name="tailscale_mode_public">Public — anyone with this link can reach the gateway</string>
+    <string name="tailscale_mode_tailnet">Tailnet only — your own Tailscale devices can reach it. To publish it on the internet, add the `funnel` node attribute under Access controls and enable HTTPS certificates.</string>
+    <string name="tailscale_needs_key">Paste an auth key from the Tailscale admin console first.</string>
+    <string name="tailscale_funnel_off">Funnel is not enabled on your tailnet. Enable it, then try again.</string>
+    <string name="tailscale_key_note">The key is stored so the node can re-authenticate itself after a restart.</string>
 </resources>

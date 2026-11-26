@@ -38,14 +38,36 @@ object InstanceRegistry {
 
     /** Records a freshly started child, replacing any dead one. */
     fun put(started: Process) {
-        child = started
-        launchedAt = android.os.SystemClock.elapsedRealtime()
+        synchronized(this) {
+            child = started
+            launchedAt = android.os.SystemClock.elapsedRealtime()
+        }
     }
 
     /** Drops the claim. Safe to call when nothing is running. */
     fun remove() {
+        synchronized(this) {
+            child = null
+            launchedAt = 0L
+        }
+    }
+
+    /**
+     * Drops the claim only when [exited] is still the recorded child, and
+     * reports whether it did.
+     *
+     * A restart replaces the child while the previous one's waiter thread is
+     * still parked in `waitFor()`. An unconditional [remove] from that thread
+     * cleared the new child's claim and its `stopSelf()` tore the service down,
+     * so the gateway the operator had just restarted into was killed by the
+     * process it replaced. Measured on device: `shutdown request answered 200`
+     * for the old child, then the new one exited with code 0 seconds later.
+     */
+    fun removeIfCurrent(exited: Process): Boolean = synchronized(this) {
+        if (child !== exited) return@synchronized false
         child = null
         launchedAt = 0L
+        true
     }
 
     /** The uptime in `elapsedRealtime` terms, or 0 when it is not running. */

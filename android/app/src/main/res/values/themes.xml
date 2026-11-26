@@ -168,7 +168,15 @@
         <item name="itemTextColor">@color/drawer_item_text</item>
         <item name="itemIconTint">@color/drawer_item_icon</item>
         <item name="itemIconSize">24dp</item>
-        <item name="itemHorizontalPadding">10dp</item>
+        <!--
+          20dp, not 10dp: the rows are inset from the drawer's edge so the
+          grouped list reads as content inside the drawer rather than as bands
+          flush to it. The pill (bg_drawer_item) insets a further 8dp inside
+          the row, so its left edge lands at 28dp - the same line the group
+          labels' side rule starts from, which is what makes the rule look like
+          it belongs to the list instead of floating.
+        -->
+        <item name="itemHorizontalPadding">20dp</item>
 
         <!--
           Row height is `itemVerticalPadding`, NOT a minimum height: the row
@@ -193,7 +201,7 @@
 
         <item name="itemTextAppearanceActiveBoldEnabled">true</item>
         <item name="subheaderTextAppearance">@style/TextAppearance.App.DrawerGroup</item>
-        <item name="subheaderInsetStart">16dp</item>
+        <item name="subheaderInsetStart">20dp</item>
         <item name="subheaderInsetEnd">16dp</item>
     </style>
     <!--

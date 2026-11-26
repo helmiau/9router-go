@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -233,6 +234,7 @@ func (h *DashboardHandler) persistTunnelCredentials(req tunnelEnableRequest) {
 		}
 	}
 }
+
 // HandleTunnelEnable handles POST /api/tunnel/enable.
 //
 // Mirrors upstream enableTunnel: reuse a healthy tunnel, otherwise download
@@ -398,6 +400,27 @@ func tailscaleLoginWithKey(ctx context.Context, bin, authKey string) error {
 // HandleTailscaleCheck handles GET /api/tunnel/tailscale-check.
 // Checks Tailscale installation, login state, and daemon status, matching upstream route.js.
 func (h *DashboardHandler) HandleTailscaleCheck(w http.ResponseWriter, r *http.Request) {
+	// An embedded node needs no binary and no daemon, so it answers before the
+	// CLI probe. Reporting "not installed" on a build that carries tsnet would
+	// hide the only path that can actually work on Android, where no binary
+	// exists to find.
+	if tunnel.EmbeddedTailscaleAvailable() {
+		runningURL := tunnel.EmbeddedFunnelURL()
+		handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
+			"installed":     true,
+			"loggedIn":      runningURL != "",
+			"platform":      runtime.GOOS,
+			"embedded":      true,
+			"brewAvailable": false,
+			"daemonRunning": runningURL != "",
+			"tunnelUrl":     runningURL,
+			// Which of the two addresses this is. A tailnet-only URL is not
+			// reachable from outside, so a screen that just says "connected"
+			// would let an operator hand a customer a link that cannot work.
+			"mode": tunnel.EmbeddedFunnelMode(),
+		})
+		return
+	}
 	bin := tailscaleBinFn()
 	if bin == "" {
 		handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
@@ -465,6 +488,13 @@ func (h *DashboardHandler) HandleTailscaleEnable(w http.ResponseWriter, r *http.
 		if raw, sErr := h.Repo.GetSettingsRaw(); sErr == nil && raw != nil {
 			authKey, _ = raw["tailscaleAuthKey"].(string)
 		}
+	}
+
+	// Embedded node first: on Android there is no CLI to find, and on a desktop
+	// build without the tag this branch is skipped entirely.
+	if tunnel.EmbeddedTailscaleAvailable() {
+		h.enableEmbeddedTailscale(w, r, authKey)
+		return
 	}
 
 	bin := tailscaleBinFn()
@@ -557,6 +587,86 @@ func (h *DashboardHandler) HandleTailscaleEnable(w http.ResponseWriter, r *http.
 	})
 }
 
+// enableEmbeddedTailscale starts the userspace Tailscale node and funnels the
+// gateway's port through it.
+//
+// This is the whole Android path. It differs from the CLI path in what it
+// needs from the operator: an auth key, always, because there is no browser to
+// open on the device and a userspace node cannot ask one. The key is what the
+// dashboard's Tailscale card collects, and it is persisted by the caller so a
+// restart can bring the node back without asking again.
+func (h *DashboardHandler) enableEmbeddedTailscale(
+	w http.ResponseWriter,
+	r *http.Request,
+	authKey string,
+) {
+	if authKey == "" {
+		writePlainError(w, http.StatusBadRequest,
+			"An auth key is required: an embedded node cannot open a browser login. Create one at https://login.tailscale.com/admin/settings/keys")
+		return
+	}
+
+	cfg := config.LoadConfig()
+	port := cfg.Port
+	if port <= 0 {
+		port = 20130
+	}
+	stateDir := filepath.Join(config.ResolveDataDir(), "tailscale")
+
+	url, _, err := tunnel.StartEmbeddedFunnel(
+		r.Context(),
+		stateDir,
+		authKey,
+		"9router-go",
+		port,
+		func(format string, a ...any) { log.Info("tunnel", fmt.Sprintf(format, a...)) },
+	)
+	if err != nil {
+		if errors.Is(err, tunnel.ErrEmbeddedFunnelNotEnabled) {
+			// The two refusals need different actions, so the message says
+			// which one this is. Measured on a real tailnet: a key that
+			// authenticates fine still gets `Funnel not available; "funnel"
+			// node attribute not set`, which is a policy-file fix, not the
+			// feature toggle - and sending an operator to the wrong page is
+			// worse than saying nothing.
+			msg := "Tailscale Funnel is not enabled for this tailnet. Enable it in the admin console, then try again."
+			enableURL := "https://login.tailscale.com/admin/settings/features"
+			if strings.Contains(strings.ToLower(err.Error()), "node attribute") {
+				// A different page from the feature toggle: this one is the
+				// tailnet's policy file, and no feature switch makes Funnel
+				// available while the attribute is missing. Measured on a real
+				// tailnet, this is the refusal a correctly authenticated node
+				// gets.
+				msg = "Tailscale Funnel is denied by this tailnet's policy: the `funnel` node attribute is not set. " +
+					"Add it under Access controls (nodeAttrs), and enable HTTPS certificates for the tailnet."
+				enableURL = "https://login.tailscale.com/admin/acls/file"
+			}
+			handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
+				"success":          false,
+				"funnelNotEnabled": true,
+				"message":          msg,
+				"enableUrl":        enableURL,
+			})
+			return
+		}
+		writePlainError(w, http.StatusBadRequest, fmt.Sprintf("Could not start the embedded Tailscale node: %s", strings.TrimSpace(err.Error())))
+		return
+	}
+
+	_ = h.Repo.UpdateSettingsRaw(map[string]any{
+		"tailscaleEnabled": true,
+		"tailscaleUrl":     url,
+	})
+	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
+		"success":   true,
+		"tunnelUrl": url,
+		"embedded":  true,
+		// "funnel" is public; "tailnet" is reachable only from the operator's
+		// own devices, which is what an auth key alone gets them.
+		"mode": tunnel.EmbeddedFunnelMode(),
+	})
+}
+
 // HandleTunnelRepairOrigin handles POST /api/tunnel/repair-origin.
 //
 // It rewrites the tunnel's ingress rule so the origin points at this gateway's
@@ -626,6 +736,9 @@ func (h *DashboardHandler) HandleTunnelRepairOrigin(w http.ResponseWriter, r *ht
 // HandleTailscaleDisable handles POST /api/tunnel/tailscale-disable.
 // Mirrors upstream disableTailscale: resets background funnel and clears settings.
 func (h *DashboardHandler) HandleTailscaleDisable(w http.ResponseWriter, r *http.Request) {
+	// The embedded node outlives an HTTP request, so disabling has to tear it
+	// down explicitly. It is a no-op in a build without tsnet.
+	tunnel.StopEmbeddedFunnel()
 	bin := tailscaleBinFn()
 	if bin != "" {
 		_, _ = tailscaleExec(context.Background(), bin, "funnel", "--bg", "reset")

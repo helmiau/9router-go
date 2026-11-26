@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -16,11 +16,13 @@ import (
 	"9router/proxy/internal/config"
 	"9router/proxy/internal/db"
 	"9router/proxy/internal/handlers/chat"
+	"9router/proxy/internal/log"
 	"9router/proxy/internal/providers"
 	"9router/proxy/internal/proxy/executor"
 	"9router/proxy/internal/proxy/oauth"
 	"9router/proxy/internal/schedule"
 	"9router/proxy/internal/shutdown"
+	"9router/proxy/internal/tunnel"
 	"9router/proxy/internal/updater"
 	"9router/proxy/internal/uptime"
 )
@@ -105,7 +107,7 @@ func ProvideServer(p ServerParams) *http.Server {
 				}
 			}
 			updater.StartBackgroundCheck(shutdown.Context(), autoUpdate)
-			log.Printf("[config] auto-update enabled=%v", autoUpdate)
+			stdlog.Printf("[config] auto-update enabled=%v", autoUpdate)
 
 			catalogPath := filepath.Join(filepath.Dir(p.Config.DatabasePath), "model-catalog.json")
 			providers.StartBackgroundCatalogSync(shutdown.Context(), nil, catalogPath)
@@ -119,17 +121,19 @@ func ProvideServer(p ServerParams) *http.Server {
 			startAutoPingScheduler(shutdown.Context(), p.Repo, p.ChatHandler)
 			startModelHealthScheduler(shutdown.Context(), p.Repo, p.ChatHandler)
 			startUptimeHeartbeat(shutdown.Context(), p.Repo)
+			startTailscaleResume(shutdown.Context(), p.Repo, p.Config)
+			startCloudflareResume(shutdown.Context(), p.Repo)
 
-			log.Printf("9router-go Proxy (%s) starting on port %d", updater.CurrentVersion, p.Config.Port)
+			stdlog.Printf("9router-go Proxy (%s) starting on port %d", updater.CurrentVersion, p.Config.Port)
 
 			go func() {
 				if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-					log.Fatalf("Server failed: %v", err)
+					stdlog.Fatalf("Server failed: %v", err)
 				}
 			}()
 
 			fmt.Fprintf(os.Stdout, "\n  🚀 9router-go Proxy (%s) on %s\n\n", updater.CurrentVersion, addr)
-			log.Printf("Server is ready to handle requests at %s", addr)
+			stdlog.Printf("Server is ready to handle requests at %s", addr)
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {
@@ -149,15 +153,15 @@ func ProvideServer(p ServerParams) *http.Server {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := server.Shutdown(shutdownCtx); err != nil {
-				log.Printf("Server shutdown did not complete in time: %v", err)
+				stdlog.Printf("Server shutdown did not complete in time: %v", err)
 			} else {
-				log.Println("Server stopped gracefully")
+				stdlog.Println("Server stopped gracefully")
 			}
 			// Responses are all done by now, so every usage write they enqueued
 			// is in the queue: drain it so the last turns are not billed into
 			// nothing by the exit.
 			if !chat.FlushUsageWrites(3 * time.Second) {
-				log.Printf("Usage write queue did not fully drain before exit")
+				stdlog.Printf("Usage write queue did not fully drain before exit")
 			}
 			return nil
 		},
@@ -194,7 +198,7 @@ func startAutoPingScheduler(ctx context.Context, repo *db.Repo, chatH *chat.Chat
 	)
 
 	go sched.Run(ctx)
-	log.Println("[autoping] scheduler started")
+	stdlog.Println("[autoping] scheduler started")
 }
 
 // startUptimeHeartbeat starts the Uptime Kuma push loop.
@@ -238,5 +242,172 @@ func startUptimeHeartbeat(ctx context.Context, repo *db.Repo) {
 		},
 	)
 	go loop.Run(ctx)
-	log.Println("[uptime] heartbeat loop started")
+	stdlog.Println("[uptime] heartbeat loop started")
+}
+
+// startTailscaleResume brings an embedded Tailscale node back after a restart.
+//
+// The enable handler persists tailscaleEnabled and the auth key, but nothing
+// consumed them: enabling a node then restarting the gateway left a card that
+// said "off" while the operator had already paid the auth-key cost and the
+// tailnet membership. Resuming here is what makes the enable survive the
+// process, which on Android is every time the app is reopened.
+//
+// Deliberately a no-op when the build carries no tsnet, so a desktop binary
+// that has the flag persisted does not log a failure it cannot act on.
+func startTailscaleResume(ctx context.Context, repo *db.Repo, cfg *config.Config) {
+	if repo == nil || !tunnel.EmbeddedTailscaleAvailable() {
+		return
+	}
+	raw, err := repo.GetSettingsRaw()
+	if err != nil || raw == nil {
+		return
+	}
+	enabled, _ := raw["tailscaleEnabled"].(bool)
+	if !enabled {
+		return
+	}
+	authKey, _ := raw["tailscaleAuthKey"].(string)
+	if authKey == "" {
+		// A node that was up on state alone can still re-authenticate from the
+		// tailscaled state file; no key means the first enable never stored
+		// one, and starting without it would only fail at the control plane.
+		log.Info("tunnel", "tailscale resume skipped: enabled but no auth key stored")
+		return
+	}
+	port := 20130
+	if cfg != nil && cfg.Port > 0 {
+		port = cfg.Port
+	}
+	go func() {
+		url, _, sErr := tunnel.StartEmbeddedFunnel(
+			ctx,
+			filepath.Join(config.ResolveDataDir(), "tailscale"),
+			authKey,
+			"9router-go",
+			port,
+			func(format string, a ...any) { log.Info("tunnel", fmt.Sprintf(format, a...)) },
+		)
+		if sErr != nil {
+			log.Error("tunnel", "tailscale resume failed", "error", sErr)
+			return
+		}
+		_ = repo.UpdateSettingsRaw(map[string]any{"tailscaleUrl": url})
+		log.Info("tunnel", "tailscale resumed", "url", url)
+	}()
+}
+
+// startCloudflareResume restarts the Cloudflare tunnel a previous process left
+// enabled.
+//
+// Same gap the Tailscale resume closes, on the other connector: enabling a
+// tunnel only records tunnelEnabled and the credentials, and nothing read them
+// back at boot, so every gateway restart silently dropped a tunnel the
+// operator had running. Both connectors are resumed here because they are
+// independent - an operator may run either, or both.
+//
+// Not resumed when the tunnel was disabled, and not attempted when there are no
+// stored credentials: a quick tunnel is the only mode that needs none, and it
+// is also the one whose hostname rotates, which is exactly what the operator
+// expects from a restart.
+func startCloudflareResume(ctx context.Context, repo *db.Repo) {
+	if repo == nil {
+		return
+	}
+	raw, err := repo.GetSettingsRaw()
+	if err != nil || raw == nil {
+		return
+	}
+	if enabled, _ := raw["tunnelEnabled"].(bool); !enabled {
+		return
+	}
+	if tunnel.IsRunning() {
+		return
+	}
+	// The connector's health check probes the public hostname, which
+	// cloudflared forwards to 127.0.0.1:<port>. The wait for that listener
+	// lives inside the goroutine, not here: this hook returns before
+	// ListenAndServe runs, so blocking on the dial here would stall the whole
+	// server for the full budget and still find nothing.
+	port := 20130
+	if cfg := config.LoadConfig(); cfg != nil && cfg.Port > 0 {
+		port = cfg.Port
+	}
+	token, _ := raw["tunnelToken"].(string)
+	cfAPIToken, _ := raw["tunnelCfApiToken"].(string)
+	cfAccount, _ := raw["tunnelCfAccountId"].(string)
+	cfZone, _ := raw["tunnelCfZone"].(string)
+	customDomain, _ := raw["tunnelCustomDomain"].(string)
+	// No shortId here: nothing persists one (the tunnel state file is the only
+	// record of the identity), and Enable already falls back to the state
+	// file's id. Reading a settings key that is never written would suggest a
+	// control point that does not exist.
+	workerURL, _ := raw["tunnelWorkerUrl"].(string)
+	if workerURL != "" {
+		tunnel.SetWorkerURL(workerURL)
+	}
+	go func() {
+		// Measured on device: resuming before the listener existed made the
+		// probe dial a closed port for the whole 60s health budget and report
+		// failure, while the same enable issued from the dashboard after boot
+		// succeeded in 9s.
+		waitLocalListener(ctx, port, 30*time.Second)
+		// Mode is derived from the credentials, not from the stored state and
+		// not from a token alone. Measure: a quick tunnel stores a connector
+		// token in tunnelToken too, so a token-only check re-enabled it as a
+		// named tunnel, cloudflared exited with an empty hostname, and the
+		// failure wrote `{mode:"named", tunnelUrl:""}` over the state file -
+		// which then made "resume what the state says" resume the same broken
+		// mode forever.
+		//
+		// Auto needs an API token, a named tunnel needs a token AND the
+		// hostname it serves (a named tunnel without one is exactly the
+		// invalid configuration that failed), and anything else is the quick
+		// tunnel the operator started.
+		opts := tunnel.Options{CustomDomain: customDomain}
+		switch {
+		case cfAPIToken != "":
+			opts.Cloudflare = tunnel.CloudflareOptions{
+				APIToken:  cfAPIToken,
+				AccountID: cfAccount,
+				Zone:      cfZone,
+				Hostname:  customDomain,
+			}
+		case token != "" && customDomain != "":
+			opts.Token = token
+		}
+		res, rErr := tunnel.Enable(ctx, opts)
+		if rErr != nil {
+			log.Error("tunnel", "cloudflare resume failed", "error", rErr)
+			return
+		}
+		log.Info("tunnel", "cloudflare resumed", "tunnelUrl", res.TunnelURL, "publicUrl", res.PublicURL)
+	}()
+}
+
+// waitLocalListener blocks until the gateway accepts a connection on port, or
+// the budget expires.
+//
+// A dial is the condition that matters: the connector forwards to the loopback
+// port, so anything else (a port file, an internal flag) could be true while
+// the socket is still closed. Failures are not reported - the caller's own
+// probe says whether the tunnel works, and a failed dial here only means the
+// listener came up late or never, which the resume already handles.
+func waitLocalListener(ctx context.Context, port int, budget time.Duration) {
+	deadline := time.Now().Add(budget)
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		conn, err := net.DialTimeout("tcp", addr, time.Second)
+		if err == nil {
+			_ = conn.Close()
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	log.Warn("tunnel", "gateway listener did not answer before the connector resume", "addr", addr)
 }

@@ -223,8 +223,15 @@ cross-windows-amd64:
 # not part of this pipeline. The output is what the Android APK bundles
 # as lib9router.so and what the in-app updater downloads, so the name
 # must stay `9router-go-android-arm64` for matchReleaseAsset to find it.
+#
+# `-tags tsnet` only here. Android has no `tailscale` binary to shell out
+# to and no VpnService of its own, so the tailnet node has to live inside
+# the process (tsnet: userspace, no /dev/net/tun, no root). Verified to
+# build with CGO_ENABLED=0 for this target, which is what keeps the
+# portable-single-binary guarantee intact. Every other target keeps the
+# CLI path: their daemon already exists and holds their identity.
 cross-android-arm64:
-	@$(MAKE) --no-print-directory cross-one CROSS_OS=android CROSS_ARCH=arm64 OUT=$(CROSS_BIN)-android-arm64
+	@$(MAKE) --no-print-directory cross-one CROSS_OS=android CROSS_ARCH=arm64 OUT=$(CROSS_BIN)-android-arm64 TAGS=tsnet
 
 CROSS_BUILD_TARGETS := cross-linux-amd64 cross-linux-arm64 cross-darwin-amd64 cross-darwin-arm64 cross-windows-amd64 cross-android-arm64
 
@@ -235,7 +242,7 @@ cross: web-build
 	@cat SHA256SUMS.txt
 .PHONY: cross-one cross-tray-one $(CROSS_BUILD_TARGETS)
 cross-one:
-	go build -ldflags="$(LDFLAGS)" -o $(OUT) ./cmd/9router-go/
+	go build $(if $(TAGS),-tags "$(TAGS)") -ldflags="$(LDFLAGS)" -o $(OUT) ./cmd/9router-go/
 
 cross-tray-one:
 	go build -ldflags="$(LDFLAGS)" -o $(OUT) ./cmd/9router-tray/

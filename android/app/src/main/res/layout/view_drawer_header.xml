@@ -32,7 +32,7 @@
     android:orientation="vertical"
     android:paddingHorizontal="16dp"
     android:paddingTop="16dp"
-    android:paddingBottom="16dp">
+    android:paddingBottom="0dp">
 
     <!-- Brand block. -->
     <LinearLayout
@@ -92,6 +92,25 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!--
+      The state row is pinched between two rules, above and below.
+
+      They are what separates the two things this header is: the identity
+      block (mark, name, subtitle) and the live status line. Without them the
+      dot sat in the same visual run as the subtitle and read as a third line
+      of the brand copy rather than as a status; with them the eye gets a stop
+      before and after the one row that changes while the drawer is open.
+
+      Drawn here rather than by the menu's ItemDecoration because the header
+      is a separate view from the menu list, and a decoration cannot reach
+      into it.
+    -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/drawer_separator" />
+
     <!-- Gateway state: dot + word. Set by AppHostActivity from the same
          source Home's hero card uses. -->
     <LinearLayout
@@ -132,4 +151,10 @@
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="10sp" />
     </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:background="@color/drawer_separator" />
 </LinearLayout>

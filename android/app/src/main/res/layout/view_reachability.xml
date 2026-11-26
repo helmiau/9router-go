@@ -23,30 +23,41 @@
         android:background="@drawable/bg_card"
         android:orientation="vertical"
         android:padding="16dp">
-        <TextView
+        <!--
+          One header row, matching the Tailscale card below exactly: title on
+          the left, dot and state on the right. The two cards describe the same
+          kind of thing - a connector that publishes this gateway - so a state
+          line that sat under the title on one card and beside it on the other
+          made them read as two different widgets. The state sits at the end of
+          the row so the two dots land on the same vertical line.
+        -->
+        <androidx.appcompat.widget.LinearLayoutCompat
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/tunnel_connector_cloudflare"
-            android:textAppearance="?attr/textAppearanceTitleSmall" />
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tunnel_connector_cloudflare"
+                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
             <View
                 android:id="@+id/cf_dot"
                 android:layout_width="10dp"
                 android:layout_height="10dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/status_dot_stopped" />
+
             <TextView
                 android:id="@+id/cf_state"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
                 android:text="@string/tunnel_connector_off"
-                android:textAppearance="?attr/textAppearanceTitleSmall" />
-        </LinearLayout>
+                android:textAppearance="?attr/textAppearanceLabelMedium" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
         <TextView
             android:id="@+id/cf_url"
             android:layout_width="match_parent"
@@ -306,4 +317,126 @@
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorError"
         android:visibility="gone" />
+
+    <!--
+      Tailscale. A second way out of this device, and the only one that needs
+      no Cloudflare account: the gateway carries a userspace Tailscale node
+      (tsnet) in the Android build, so the phone itself becomes a node and
+      Funnel publishes it at https://<host>.<tailnet>.ts.net.
+
+      The auth key field is not a convenience. An embedded node has no browser
+      to open a login in, so the key is the only way it can authenticate at
+      all - which is why the Start button refuses an empty one instead of
+      starting a node that would sit there waiting for a login nobody can
+      complete.
+    -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tailscale_heading"
+                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+            <View
+                android:id="@+id/ts_dot"
+                android:layout_width="10dp"
+                android:layout_height="10dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/status_dot_stopped" />
+
+            <TextView
+                android:id="@+id/ts_state"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/tunnel_connector_off"
+                android:textAppearance="?attr/textAppearanceLabelMedium" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/tailscale_body"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+
+        <TextView
+            android:id="@+id/ts_url"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textAppearance="?attr/textAppearanceMonoSmall"
+            android:textIsSelectable="true"
+            android:visibility="gone" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/ts_key_layout"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:hint="@string/tailscale_key_hint">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/ts_key"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="text"
+                android:importantForAutofill="no" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:id="@+id/ts_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/tailscale_key_note"
+            android:textAppearance="?attr/textAppearanceBodySmall" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/button_ts_enable"
+                style="@style/Widget.App.Button.Primary"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/tailscale_enable" />
+
+            <Button
+                android:id="@+id/button_ts_disable"
+                style="?attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/tailscale_disable" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ts_error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorError"
+            android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

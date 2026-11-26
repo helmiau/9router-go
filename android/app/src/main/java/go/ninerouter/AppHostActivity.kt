@@ -113,6 +113,7 @@ class AppHostActivity : AppCompatActivity() {
             drawer.closeDrawers()
         }
         bindDrawerHeader()
+        installGroupSeparators()
 
         // The drawer's state row is a mirror of Home's hero card, so it is
         // refreshed when the drawer becomes visible rather than polled: the
@@ -318,50 +319,102 @@ class AppHostActivity : AppCompatActivity() {
 
 
     /**
-     * Draws the drawer's group separators: a line under the brand header and
-     * a line at every group boundary (Main / Advanced / System).
+     * Draws one short rule to the left of each group label.
      *
-     * Material 1.11's NavigationView draws its group dividers from a fixed
-     * theme color and the `app:groupDivider` attribute only exists in 1.12+,
-     * so the lines are drawn by an ItemDecoration on the menu's RecyclerView
-     * instead. Item 0 of that RecyclerView is the header itself, so the first
-     * menu row's top edge is the header's underline and every later row whose
-     * group differs from its predecessor marks a group boundary.
+     * The label used to be told apart from its rows by air alone, which is
+     * what the previous spacing pass could not make work: the gap from a label
+     * to its own first row (36dp) and the gap between groups (48dp) were too
+     * close to read as different relationships. A rule beside the word marks
+     * the boundary directly, so the gaps are free to be whatever the rhythm
+     * wants.
+     *
+     * Drawn by an ItemDecoration rather than in the menu XML because
+     * NavigationMenuPresenter owns the label's view: it inflates a TextView of
+     * fixed height with its own padding and no compound drawable support, and
+     * a decoration is the only way to paint beside it without replacing the
+     * presenter.
+     *
+     * This function existed before but was never called - the drawer shipped
+     * with no separators at all. It is called from onCreate now.
      */
     private fun installGroupSeparators() {
         val menuView = navigation.findViewById<androidx.recyclerview.widget.RecyclerView>(
             com.google.android.material.R.id.design_navigation_view,
         ) ?: return
-        // The presenter also inserts a real 1dp separator *item* (full-width,
-        // `?android:attr/listDivider`) at every group boundary; left visible
-        // it sits one pixel above the line this draws and reads as a double
-        // rule. That item is themed transparent for this drawer (see the
-        // DrawerMenu theme overlay on the NavigationView), so the 2dp inset
-        // line below is the only separator the operator sees.
         val paint = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#40757575")
+            color = androidx.core.content.ContextCompat.getColor(this@AppHostActivity, R.color.drawer_separator)
+            strokeWidth = resources.displayMetrics.density
+            strokeCap = android.graphics.Paint.Cap.ROUND
             isAntiAlias = true
         }
-        val linePx = (2 * resources.displayMetrics.density).toInt()
-        val insetPx = (16 * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        // The rule runs from the label's last glyph to the row's right edge,
+        // so the label reads as "Workspace --------" - a section heading with
+        // its own rule, which is what separates the groups without a second
+        // full-width bar. A short tick in the left gutter was tried first and
+        // read as a stray fragment: 10dp long, hugging the drawer's edge at
+        // 4.6dp, with the text starting 15dp away from it.
+        val gapAfterText = (8 * density)
+        val trailingInset = (16 * density)
+        val minRunPx = (16 * density)
+        // The label's text baseline sits inside its fixed-height box; centring
+        // the rule on the box puts it on the capital's optical centre, which is
+        // where the word's mass is.
         menuView.addItemDecoration(object : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
-            override fun onDraw(
+            // onDrawOver, not onDraw: onDraw paints *under* the rows, and each
+            // row fills its own bounds, so the rule was drawn and then covered
+            // every frame (the gutter measured a flat #1E2022 on device while
+            // isLabelRow was already returning true for both labels).
+            override fun onDrawOver(
                 c: android.graphics.Canvas,
                 parent: androidx.recyclerview.widget.RecyclerView,
                 state: androidx.recyclerview.widget.RecyclerView.State,
             ) {
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChildAt(i)
-                    val row = child as? com.google.android.material.internal.NavigationMenuItemView
-                    if (row == null) continue
-                    val prev = parent.getChildAt(i - 1) as? com.google.android.material.internal.NavigationMenuItemView
-                    val isGroupStart = prev == null || row.getItemData().groupId != prev.getItemData().groupId
-                    if (!isGroupStart) continue
-                    val top = (child.y - linePx).toFloat()
-                    c.drawRect(child.x + insetPx, top, child.x + child.width - insetPx, child.y, paint)
+                    val text = labelText(child) ?: continue
+                    val y = child.y + child.height / 2f
+                    val start = child.x + text.x + text.paint.measureText(text.text.toString()) + gapAfterText
+                    val end = child.x + child.width - trailingInset
+                    // A label wider than its row would otherwise draw a
+                    // backwards line; skipping keeps the failure invisible
+                    // rather than ugly.
+                    if (end - start < minRunPx) continue
+                    c.drawLine(start, y, end, y, paint)
                 }
             }
         })
+    }
+
+    /**
+     * The rendered text of a drawer group label, or null for any other row.
+     *
+     * Neither the view type, the adapter position nor the icon slot separates
+     * a label from a destination. Probed on device: the RecyclerView holds ten
+     * rows for six menu items (a header, three 30px divider rows the presenter
+     * inserts itself, and six NavigationMenuItemViews), so a label is the same
+     * view class as a destination; the dividers shift every adapter position,
+     * which made `menu.getItem(position)` read "Home" for the Workspace row;
+     * and the icon slot is not GONE for a label, so testing its visibility
+     * caught nothing.
+     *
+     * The label's own text is the one unambiguous thing, so it is identified by
+     * the string the presenter actually rendered. Returning the TextView (not
+     * a Boolean) lets the decoration place the rule after the text it measured
+     * rather than after a guessed offset.
+     */
+    private fun labelText(child: View): android.widget.TextView? {
+        val tv = child.findViewById<android.widget.TextView>(
+            com.google.android.material.R.id.design_menu_item_text,
+        ) ?: return null
+        val label = tv.text?.toString() ?: return null
+        return if (label == getString(R.string.drawer_group_workspace) ||
+            label == getString(R.string.drawer_group_system)
+        ) {
+            tv
+        } else {
+            null
+        }
     }
 
     private fun showAccountMenu(anchor: View) {

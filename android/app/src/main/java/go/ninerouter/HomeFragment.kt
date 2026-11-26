@@ -1,5 +1,6 @@
 package go.ninerouter.app
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.view.LayoutInflater
@@ -44,7 +45,7 @@ class HomeFragment : Fragment() {
     private lateinit var runButton: Button
     private lateinit var stopButton: Button
     private lateinit var saveButton: Button
-    private lateinit var hostInput: com.google.android.material.textfield.TextInputEditText
+    private lateinit var lanSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
     private lateinit var validationText: TextView
     private lateinit var statusUptime: TextView
@@ -87,6 +88,10 @@ class HomeFragment : Fragment() {
      * code path filled those rows again.
      */
     private var lastAlive: Boolean? = null
+    /** When the last opportunistic Tailscale probe ran; see [applyStatus]. */
+    private var lastTailscaleProbeAt = 0L
+    /** The row set last drawn, so the poll does not re-inflate identical rows. */
+    private var lastAddressSignature: String? = null
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -98,7 +103,7 @@ class HomeFragment : Fragment() {
         runButton = view.findViewById(R.id.button_run)
         stopButton = view.findViewById(R.id.button_stop)
         saveButton = view.findViewById(R.id.button_save)
-        hostInput = view.findViewById(R.id.input_host)
+        lanSwitch = view.findViewById(R.id.switch_lan)
         portInput = view.findViewById(R.id.input_port)
         validationText = view.findViewById(R.id.validation_text)
         statusUptime = view.findViewById(R.id.status_uptime)
@@ -126,14 +131,16 @@ class HomeFragment : Fragment() {
         // dialog, because the change is not destructive: the gateway keeps
         // serving on the old port until it is restarted, and the toast says so.
         saveButton.setOnClickListener { save() }
-        hostInput.setText(GatewayConfig(requireContext()).host)
+        // The stored host collapses to the switch's two states: anything that
+        // is not loopback was a wildcard bind, which is what the switch means.
+        lanSwitch.isChecked = GatewayConfig(requireContext()).host != GatewayConfig.DEFAULT_HOST
         portInput.setText(GatewayConfig(requireContext()).portOrDefault().toString())
         val watcher = object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) = refreshValidation()
         }
-        hostInput.addTextChangedListener(watcher)
+        lanSwitch.setOnCheckedChangeListener { _, _ -> refreshValidation() }
         portInput.addTextChangedListener(watcher)
         addressList = view.findViewById(R.id.address_list)
         telemetryList = view.findViewById(R.id.telemetry_list)
@@ -167,6 +174,10 @@ class HomeFragment : Fragment() {
             lifecycleScope,
             view.findViewById(R.id.reachability),
             BackupLaunchers,
+            // The tailscale probe answers after the first draw, so the address
+            // card has to be redrawn when it lands. Without this the Tailnet
+            // row could not appear until something else repainted the screen.
+            onAddressesChanged = { renderAddresses(GatewayConfig(requireContext())) },
         )
         reachability.attach()
         return view
@@ -525,7 +536,7 @@ class HomeFragment : Fragment() {
         }
         val wasRunning = GatewayService.isRunning()
         val config = GatewayConfig(requireContext())
-        config.host = hostInput.text.toString().trim()
+        config.host = if (lanSwitch.isChecked) GatewayConfig.LAN_HOST else GatewayConfig.DEFAULT_HOST
         config.port = portInput.text.toString().trim()
         if (wasRunning) {
             // Restart is what applies the new address; without it the write is
@@ -554,8 +565,8 @@ class HomeFragment : Fragment() {
                 return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
             }
         }
-        val host = hostInput.text.toString().trim()
-        if (host.isEmpty()) return "Host cannot be empty."
+        // No host check: the switch has two valid values and neither can be
+        // empty or malformed, which is the whole reason it replaced the field.
         return null
     }
     private fun refreshValidation() {
@@ -577,6 +588,20 @@ class HomeFragment : Fragment() {
         // also where the stale failure text has to be replaced. Re-reading on
         // every tick would cost a request per second for data that only
         // changes when the operator restarts, so the edge is the trigger.
+        // Connector state is read on a slow loop, not only on the
+        // resume/edge: a connector can be started or dropped by the gateway
+        // (a Tailscale node resumed at boot, a Cloudflare tunnel rotated or
+        // recovered by the watchdog) while this screen is open, and the card
+        // and the address rows would keep showing what they saw at open. The
+        // interval is 15s because both answers only change when a connector
+        // starts or stops - a per-tick read would be a request per second for
+        // a value that is almost always identical.
+        if (alive && SystemClock.elapsedRealtime() - lastTailscaleProbeAt > 15_000L) {
+            lastTailscaleProbeAt = SystemClock.elapsedRealtime()
+            // autoStart = false: this is a read. Creating a tunnel from a
+            // status poll would publish the gateway without being asked.
+            reachability.refresh(autoStart = false)
+        }
         if (alive && lastAlive != true) {
             loadSystemStats()
             // Same edge, same cause: a cold start reads the tunnel status
@@ -606,13 +631,19 @@ class HomeFragment : Fragment() {
         runButton.isEnabled = true
         stopButton.isEnabled = alive
         val config = GatewayConfig(requireContext())
-        bindSummary.text = config.dashboardUrl().bareHost()
+        // The bind the gateway was launched with, not the address this device
+        // dials. dashboardUrl() rewrites a wildcard bind to 127.0.0.1 because
+        // that is what a local client must connect to, which is right for the
+        // addresses card and wrong here: this line is labelled "Bind address &
+        // port", and showing 127.0.0.1 while the gateway listens on 0.0.0.0
+        // reads as "the switch did nothing".
+        bindSummary.text = "${config.host}:${config.portOrDefault()}"
         // The hero card's uptime line. The start time is the service's, not
         // this screen's: the gateway outlives the fragment, and a screen that
         // began counting when it opened would show a long-running gateway as
         // "Up 0s" every time the operator came back to this tab - which is
         // exactly what the screenshot showed before this read the service.
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
         val since = GatewayService.startedAt()
         statusUptime.text = if (alive && since > 0L) {
             getString(R.string.hero_uptime, formatUptime(now - since))
@@ -647,11 +678,34 @@ class HomeFragment : Fragment() {
      * not drawn, because a dash would read as a zero.
      */
     private fun renderAddresses(config: GatewayConfig) {
+        // Called from the status poll as well as from the connector callbacks,
+        // so the row set is compared before rebuilding: removeAllViews on
+        // every tick would throw away and re-inflate three rows per second for
+        // a list that changes maybe twice a session.
+        val status = reachability.lastStatus
+        val cloudflare = if (status.live) status.address else ""
+        val tailnet = reachability.tailscaleUrl
+        val signature = listOf(
+            config.dashboardUrl().bareHost(),
+            config.reachableFromNetwork().bareHost(),
+            cloudflare,
+            tailnet,
+        ).joinToString("|")
+        if (signature == lastAddressSignature) return
+        lastAddressSignature = signature
         addressList.removeAllViews()
         addAddressRow(addressList, R.string.address_kind_this_device, config.dashboardUrl().bareHost())
         addAddressRow(addressList, R.string.address_kind_same_network, config.reachableFromNetwork().bareHost())
-        val status = reachability.lastStatus
-        addAddressRow(addressList, R.string.address_kind_internet, status.address.bareHost())
+        // Two connectors can be up at once - a Cloudflare tunnel and an
+        // embedded Tailscale node do not exclude each other - and they are
+        // reached from different places. Folding both into one "Internet" row
+        // showed one of the two addresses and silently dropped the other, so
+        // each gets its own row and each is labelled with where it works from.
+        // Neither when both are down: a row is an address that exists, and the
+        // fallback that used to sit here printed a dead alias as if the
+        // gateway were reachable from the internet.
+        addAddressRow(addressList, R.string.address_kind_internet, cloudflare.bareHost())
+        addAddressRow(addressList, R.string.address_kind_tailnet, tailnet.bareHost())
         // The count in the card header answers "how many ways in are there"
         // without reading the rows, and a card with none says so rather than
         // showing an empty header.
