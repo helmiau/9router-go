@@ -213,10 +213,10 @@ class LogsFragment : Fragment() {
      */
     private fun bindActions(view: View) {
         view.findViewById<View>(R.id.log_action_export).setOnClickListener {
-            exportLog(activeTab)
+            exportLog()
         }
         view.findViewById<View>(R.id.log_action_share).setOnClickListener {
-            shareLog(activeTab)
+            shareLog()
         }
         view.findViewById<View>(R.id.log_action_clear).setOnClickListener {
             confirmClear(activeTab)
@@ -252,38 +252,57 @@ class LogsFragment : Fragment() {
         holder?.showLog(requireContext().filesDir)
     }
     /**
-     * Writes the raw log out to a file the operator can pick up.
+     * Saves both logs into the device's Downloads folder.
+     *
+     * Both, not the visible tab: a bug report about "the app cannot reach the
+     * gateway" needs the app log's side of it as much as the gateway's, and
+     * asking the operator to come back and export the other tab is how half a
+     * report arrives. The names carry the same timestamp so the pair is
+     * obviously one capture: `9router-go-logs-gateway-<stamp>.txt` and
+     * `9router-go-logs-app-<stamp>.txt`.
+     *
+     * MediaStore rather than a raw path: Downloads through MediaStore needs no
+     * storage permission from API 29, and minSdk here is 29, so writing to the
+     * app's own cache would have been the only permission-free alternative -
+     * and a file in the cache directory is invisible to the operator who is
+     * told to "send the log".
      *
      * The whole file, not the rendered tail: an export is for reading later on
      * something bigger than a phone, and the tail is the part this screen
-     * already shows. The file lands in the app's own cache directory, which
-     * needs no permission and is where a share is supposed to read from.
+     * already shows.
      */
-    private fun exportLog(tab: LogTab) {
-        val source = tab.file(requireContext().filesDir)
-        if (!source.isFile || source.length() == 0L) {
-            Toast.makeText(requireContext(), tab.exportEmptyRes, Toast.LENGTH_LONG).show()
+    private fun exportLog() {
+        val context = requireContext()
+        val stamp = LogExport.timestamp()
+        val sources = LogExport.sources(context.filesDir, stamp)
+            .filter { it.file.isFile && it.file.length() > 0L }
+        if (sources.isEmpty()) {
+            Toast.makeText(context, R.string.log_export_empty, Toast.LENGTH_LONG).show()
             return
         }
-        val target = File(requireContext().externalCacheDir ?: requireContext().cacheDir, tab.exportName)
         Thread {
-            val error = try {
-                source.copyTo(target, overwrite = true)
-                null
-            } catch (e: IOException) {
-                e.message ?: e.javaClass.simpleName
+            val written = mutableListOf<String>()
+            var error: String? = null
+            for (source in sources) {
+                try {
+                    LogExport.writeToDownloads(context, source)
+                    written += source.name
+                } catch (e: Exception) {
+                    error = e.message ?: e.javaClass.simpleName
+                    break
+                }
             }
             mainHandler.post {
                 if (view == null) return@post
                 if (error == null) {
                     Toast.makeText(
-                        requireContext(),
-                        getString(tab.exportTitleRes) + ": " + target.absolutePath,
+                        context,
+                        getString(R.string.log_export_title) + ": " + written.joinToString("\n"),
                         Toast.LENGTH_LONG,
                     ).show()
                 } else {
                     Toast.makeText(
-                        requireContext(),
+                        context,
                         getString(R.string.log_export_failed, error),
                         Toast.LENGTH_LONG,
                     ).show()
@@ -291,29 +310,63 @@ class LogsFragment : Fragment() {
             }
         }.start()
     }
+
     /**
-     * Hands the log to another app as text.
+     * Hands both logs to another app as two attached text files.
      *
-     * The rendered tail is what is shared, not the file: a share sheet hands
-     * the text to a chat app or a mail client, and pasting a 40 MB log into
-     * either is a way to lose the report. The whole file goes out through
-     * [exportLog] for the case where the size is the point.
+     * Two files, not one concatenated body: the gateway and app lines
+     * interleave in time and cannot be merged back into a readable order, and a
+     * receiving app that gets `EXTRA_TEXT` collapses it into a chat message
+     * that nobody can grep. `ACTION_SEND_MULTIPLE` with `EXTRA_STREAM` keeps
+     * them as attachments.
+     *
+     * The files are written to the share cache and handed out through
+     * FileProvider: a `file://` Uri throws FileUriExposedException from API 24,
+     * and the grant is per-Uri so only these two files are readable.
      */
-    private fun shareLog(tab: LogTab) {
-        val lines = LogReader.formatted(tab.file(requireContext().filesDir))
-        if (lines.isEmpty()) {
-            Toast.makeText(requireContext(), R.string.log_share_empty, Toast.LENGTH_LONG).show()
+    private fun shareLog() {
+        val context = requireContext()
+        shareLogsOnThread(context)
+    }
+
+    private fun shareLogsOnThread(context: android.content.Context) {
+        val stamp = LogExport.timestamp()
+        val sources = LogExport.sources(context.filesDir, stamp)
+            .filter { it.file.isFile && it.file.length() > 0L }
+        if (sources.isEmpty()) {
+            Toast.makeText(context, R.string.log_share_empty, Toast.LENGTH_LONG).show()
             return
         }
-        val body = lines.joinToString("\n") { line ->
-            if (line.level.isEmpty()) line.message else "[${line.level}] ${line.message}"
-        }
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, getString(tab.shareSubjectRes))
-            putExtra(Intent.EXTRA_TEXT, body)
-        }
-        startActivity(Intent.createChooser(send, getString(tab.shareSubjectRes)))
+        Thread {
+            val uris = ArrayList<android.net.Uri>()
+            var error: String? = null
+            for (source in sources) {
+                try {
+                    uris += LogExport.uriFor(context, source)
+                } catch (e: Exception) {
+                    error = e.message ?: e.javaClass.simpleName
+                    break
+                }
+            }
+            mainHandler.post {
+                if (view == null) return@post
+                if (error != null) {
+                    Toast.makeText(
+                        context,
+                        getString(R.string.log_export_failed, error),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@post
+                }
+                val send = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "text/plain"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    putExtra(Intent.EXTRA_SUBJECT, getString(R.string.log_share_subject))
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(send, getString(R.string.log_share_subject)))
+            }
+        }.start()
     }
     /**
      * Empties the log file, after asking.
@@ -366,23 +419,19 @@ class LogsFragment : Fragment() {
     }
 }
 /**
- * The two logs the screen shows, and everything that differs between them.
+ * The two logs the screen shows, and the three things that differ per tab:
+ * its label, its empty-state sentence, and the file it reads.
  *
- * A log is a file, a label, and a set of strings for the four states a log can
- * be in (empty, exported, shared, cleared). Folding those into one place is what
- * keeps [LogsFragment] from carrying an `if (isApp)` on every action: the action
- * asks the enum, and the enum answers. Adding a third log is then a new entry
- * and no new branch.
+ * Export and share are deliberately absent. Both act on both logs at once -
+ * a report is the pair - so a per-tab export name or share subject would be
+ * read by a caller that no longer has a tab in hand. What a tab still owns is
+ * what a tab means: which file this page shows, and how to word "nothing yet".
  */
 enum class LogTab(
     val labelRes: Int,
     val emptyRes: Int,
     val clearTitleRes: Int,
     val clearMessageRes: Int,
-    val exportTitleRes: Int,
-    val exportEmptyRes: Int,
-    val shareSubjectRes: Int,
-    val exportName: String,
     private val file: (File) -> File,
 ) {
     GATEWAY(
@@ -390,10 +439,6 @@ enum class LogTab(
         emptyRes = R.string.log_empty,
         clearTitleRes = R.string.log_clear_title,
         clearMessageRes = R.string.log_clear_message,
-        exportTitleRes = R.string.log_export_title,
-        exportEmptyRes = R.string.log_export_empty,
-        shareSubjectRes = R.string.log_share_subject,
-        exportName = "gateway-log.txt",
         file = { LogReader.logFile(it) },
     ),
     APP(
@@ -401,10 +446,6 @@ enum class LogTab(
         emptyRes = R.string.log_app_empty,
         clearTitleRes = R.string.log_app_clear_title,
         clearMessageRes = R.string.log_app_clear_message,
-        exportTitleRes = R.string.log_app_export_title,
-        exportEmptyRes = R.string.log_app_empty,
-        shareSubjectRes = R.string.log_app_share_subject,
-        exportName = "app-log.txt",
         file = { LogReader.appLogFile(it) },
     ),
     ;
