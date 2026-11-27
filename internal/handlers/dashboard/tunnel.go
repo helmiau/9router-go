@@ -285,6 +285,19 @@ func (h *DashboardHandler) HandleTunnelEnable(w http.ResponseWriter, r *http.Req
 	// again without the operator finding the zone name by hand.
 	h.persistTunnelCredentials(req)
 
+	// The hostname is saved before the attempt, not after it, for the same
+	// reason the credentials above are: an enable that fails (the hostname is
+	// not yet routed to the tunnel on Cloudflare, the token cannot reach the
+	// zone) must not throw away what the operator typed. It used to be written
+	// after a successful enable and unconditionally, which had both faults: a
+	// failed attempt lost the hostname, and a successful quick-tunnel attempt
+	// erased a previously saved one by writing "".
+	if strings.TrimSpace(req.CustomDomain) != "" {
+		if err := h.Repo.UpdateSettingsRaw(map[string]any{"tunnelCustomDomain": req.CustomDomain}); err != nil {
+			log.Warn("tunnel", "could not persist custom hostname; the restore path will not know it", "error", err)
+		}
+	}
+
 	res, err := tunnel.Enable(r.Context(), tunnel.Options{
 		CustomShortID: req.ShortID,
 		Token:         req.Token,
@@ -311,10 +324,9 @@ func (h *DashboardHandler) HandleTunnelEnable(w http.ResponseWriter, r *http.Req
 	// record of the live hostname, and a copy in settings went stale on the first
 	// rotation — which is what left the login gate deciding access for an address
 	// the tunnel no longer served.
-	_ = h.Repo.UpdateSettingsRaw(map[string]any{
-		"tunnelEnabled":      true,
-		"tunnelCustomDomain": req.CustomDomain,
-	})
+	// The hostname is not written here: it was saved before the attempt, so a
+	// failed enable does not lose it, and nothing has to be written twice.
+	_ = h.Repo.UpdateSettingsRaw(map[string]any{"tunnelEnabled": true})
 	handlerutil.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":        true,
 		"tunnelUrl":      res.TunnelURL,

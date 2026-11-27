@@ -388,13 +388,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:hint="@string/tailscale_key_hint">
+            android:hint="@string/tailscale_key_hint"
+            app:endIconMode="password_toggle">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/ts_key"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:inputType="text"
+                android:inputType="textPassword"
                 android:importantForAutofill="no" />
         </com.google.android.material.textfield.TextInputLayout>
 

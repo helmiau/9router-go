@@ -373,10 +373,12 @@ class ReachabilitySection(
         // action that is actually available.
         tsEnableButton.isEnabled = false
         tsDisableButton.isEnabled = true
-        // The key is no longer needed once a node exists: it is stored on the
-        // gateway so the node can re-authenticate, and an empty field is the
-        // honest state for a credential that has been accepted.
-        tsKeyField.setText("")
+        // The key is deliberately not cleared here. It is stored on the gateway
+        // so the node can re-authenticate, and that same stored value comes
+        // back in `status.tailscaleAuthKey`, which [render] puts in the box.
+        // Clearing it here only made the two disagree for a moment: an empty
+        // field next to a running node is exactly what read as "the key was
+        // never saved". The field is masked, so keeping it costs nothing.
         tailscaleUrl = url
         renderLocalOnlyWarning(currentStatus)
         onAddressesChanged()
@@ -406,11 +408,11 @@ class ReachabilitySection(
             try {
                 when (val r = api.tailscaleEnable(key)) {
                     is TunnelApiClient.Result.Ok -> {
-                        // The key is cleared once accepted: it stays in the
-                        // gateway's settings so the node can re-authenticate,
-                        // and leaving it on screen would put a credential in
-                        // front of whoever looks at the phone next.
-                        tsKeyField.setText("")
+                        // The key stays in the box, filled by the status read
+                        // that follows. It is stored on the gateway for
+                        // re-authentication; clearing it here is what made a
+                        // saved credential look unsaved.
+                        fillIfEmpty(tsKeyField, key)
                         tsErrorText.visibility = View.GONE
                         val state = api.tailscaleCheck()
                         if (state.tunnelUrl.isNotEmpty()) {
@@ -941,10 +943,19 @@ class ReachabilitySection(
         // gateway applies `tunnelWorkerUrl` on enable and reports what it
         // resolved to — so the field shows the address actually in use rather
         // than a setting the operator cannot see.
+        //
+        // The zone and the hostname were missing from this list, and that is
+        // what made a saved value look unsaved: the gateway had them in the
+        // status answer the whole time, and nothing wrote them into the boxes,
+        // so the operator found two empty fields next to a tunnel that was
+        // using both. Same rule as the rest: only fill a box that is empty.
         fillIfEmpty(shortIdField, status.shortId)
         fillIfEmpty(workerUrlField, status.workerUrl)
         fillIfEmpty(tokenField, status.token)
         fillIfEmpty(cfApiField, status.cfApiToken)
+        fillIfEmpty(cfZoneField, status.cfZone)
+        fillIfEmpty(domainField, status.customDomain)
+        fillIfEmpty(tsKeyField, status.tailscaleAuthKey)
         errorText.text = status.friendlyError
         errorText.visibility = if (status.error.isBlank()) View.GONE else View.VISIBLE
         renderConnector(

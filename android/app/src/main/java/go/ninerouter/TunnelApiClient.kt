@@ -280,6 +280,16 @@ data class TunnelStatus(
     val cfApiToken: String = "",
     val cfZone: String = "",
     val cfAccountId: String = "",
+    /**
+     * The Tailscale auth key the gateway has stored, from the sibling
+     * `tailscale` object.
+     *
+     * It lives outside `tunnel` because it belongs to the other connector. It
+     * is read so the key field can come back after a restart: the gateway keeps
+     * it to re-authenticate a node whose key expires, and a screen that showed
+     * an empty box next to a running node read as "the key was not saved".
+     */
+    val tailscaleAuthKey: String = "",
     /** The address this tunnel served before its latest rotation, if any. */
     val previousUrl: String = "",
     val rotatedAt: String = "",
@@ -342,6 +352,11 @@ data class TunnelStatus(
                 cfApiToken = tunnel.optString("cfApiToken"),
                 cfZone = tunnel.optString("cfZone"),
                 cfAccountId = tunnel.optString("cfAccountId"),
+                // The other connector's object, not `tunnel`: absent on any
+                // response that predates it, which optJSONObject turns into a
+                // null that `optString` then reports as "".
+                tailscaleAuthKey =
+                    json.optJSONObject("tailscale")?.optString("authKey").orEmpty(),
             )
         }
     }
