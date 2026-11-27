@@ -41,22 +41,20 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <FrameLayout
+        <!--
+          The product's own icon file, drawn as-is. No tile behind it and no
+          tint: ic_brand_logo is the finished artwork (orange rounded square
+          plus the wordmark, from web/public/icons/icon-512.png), so a
+          bg_tile_primary behind it drew one rounded orange square on another
+          and the white tint threw away the colour the file carries. The
+          corners are the file's own.
+        -->
+        <ImageView
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:background="@drawable/bg_tile_primary">
-
-            <!-- The mark fills 78% of the tile: ic_logo_mark is baked at that
-                 scale, so match_parent shows it at the intended size and the
-                 tile's own 14dp corner supplies the inset. -->
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_logo_mark"
-                app:tint="#FFFFFF" />
-        </FrameLayout>
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_brand_logo" />
 
         <!--
           Name and subtitle take the full remaining width, and the version
