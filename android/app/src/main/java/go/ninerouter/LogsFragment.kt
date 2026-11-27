@@ -531,10 +531,16 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
     fun applyFilter(level: LogLevel, query: String) {
         this.level = level
         this.query = query
-        // A page that has never been selected holds no lines; rendering it now
+        // A page that has never been selected holds no lines. Rendering it now
         // would paint "the log is empty" over a log that simply has not been
-        // read. It reads with the current filter the moment it is selected.
-        if (allLines.isEmpty()) return
+        // read, so it is read here instead - with the filter that was just
+        // chosen. Returning early left the page showing whatever the previous
+        // page's read had produced, and the chip the operator tapped looked
+        // ignored.
+        if (allLines.isEmpty()) {
+            showLog()
+            return
+        }
         renderFiltered()
     }
 
@@ -583,7 +589,12 @@ private class LogPageHolder(view: View) : RecyclerView.ViewHolder(view) {
         emptyView.visibility = if (total == 0) View.VISIBLE else View.GONE
         filteredEmptyView.visibility =
             if (total > 0 && shown == 0) View.VISIBLE else View.GONE
-        scrollView.visibility = if (shown > 0) View.VISIBLE else View.GONE
+        // Never GONE. This is the weighted row in the page's vertical stack:
+        // hiding it hands its space to nobody, the Refresh button rises into
+        // the message above it, and the two overlap - measured on device, where
+        // "Refresh" printed across "No line matches this filter". An empty
+        // scroll view occupies the band and draws nothing.
+        scrollView.visibility = View.VISIBLE
         countView.visibility = if (total > 0) View.VISIBLE else View.GONE
         if (total > 0) {
             countView.text = itemView.context.getString(R.string.log_filter_count, shown, total)
