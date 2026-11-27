@@ -40,6 +40,15 @@ import org.json.JSONObject
  * and back.
  */
 class HomeFragment : Fragment() {
+
+    private companion object {
+        /** How often the address save re-checks the gateway. */
+        const val SAVE_POLL_INTERVAL_MS = 700L
+        /** How long the loading state may last before it gives up and repaints. */
+        const val SAVE_TIMEOUT_MS = 30_000L
+        /** Per-attempt connect budget for the readiness dial. */
+        const val SAVE_PROBE_TIMEOUT_MS = 400
+    }
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var runButton: Button
@@ -515,7 +524,90 @@ class HomeFragment : Fragment() {
      * resume, so the screen is correct before the first tick rather than after
      * it.
      */
+    /**
+     * True between pressing Set and the restarted gateway answering.
+     *
+     * The status card is drawn from [GatewayService.isRunning], which is still
+     * true for the OLD child until the stop finishes - so a poll landing in
+     * that window painted "Gateway running" over the restart and the operator
+     * read a Set that appeared to do nothing while the screen was actually
+     * about to go down.
+     */
+    private var savingAddress = false
+
+    /** When the address save began, so its UI can time out rather than hang. */
+    private var savingSince = 0L
+
+    /**
+     * Paints the address card and the status card for an in-flight save, and
+     * clears itself once the gateway answers on the new address.
+     */
+    private fun applySavingState() {
+        if (!savingAddress) return
+        savingSince = SystemClock.elapsedRealtime()
+        bindSummary.text = getString(R.string.bind_set_restarting)
+        statusText.text = getString(R.string.gateway_restarting)
+        statusUptime.text = ""
+        runButton.isEnabled = false
+        stopButton.isEnabled = false
+        saveButton.isEnabled = false
+        // Poll for the new child rather than trusting a fixed delay: the
+        // restart's own duration is the stop budget, which is bounded but not
+        // fixed, and a timer that is too short would declare success over a
+        // gateway still coming up.
+        view?.postDelayed({ finishSavingWhenReady() }, SAVE_POLL_INTERVAL_MS)
+    }
+
+    /**
+     * Ends the saving state once the gateway answers, or after the budget.
+     *
+     * The readiness check is a real dial, not [GatewayService.isRunning]: the
+     * child exists as soon as it is spawned, which is before it has bound the
+     * port - so "running" alone would clear the loading state on a gateway
+     * whose dashboard still refuses connections.
+     */
+    private fun finishSavingWhenReady() {
+        if (!savingAddress) return
+        val waited = SystemClock.elapsedRealtime() - savingSince
+        if (portAnswers() || waited > SAVE_TIMEOUT_MS) {
+            savingAddress = false
+            val v = view ?: return
+            v.removeCallbacks(null)
+            saveButton.isEnabled = true
+            // The gateway answers on a port the client did not know when the
+            // section was built. ApiClient resolves its base per call, so this
+            // refresh reaches the NEW gateway: without it the tunnel card kept
+            // the "off" it read while the old child was shutting down, and the
+            // connector was demonstrably connected on the new port.
+            refreshStatus()
+            loadSystemStats()
+            reachability.refresh(autoStart = false)
+            return
+        }
+        view?.postDelayed({ finishSavingWhenReady() }, SAVE_POLL_INTERVAL_MS)
+    }
+
+    /** Whether the configured address accepts a connection right now. */
+    private fun portAnswers(): Boolean {
+        val config = GatewayConfig(requireContext())
+        return try {
+            java.net.Socket().use { socket ->
+                socket.connect(
+                    java.net.InetSocketAddress(GatewayConfig.DEFAULT_HOST, config.portOrDefault()),
+                    SAVE_PROBE_TIMEOUT_MS,
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun refreshStatus() {
+        // A poll that lands mid-save must not paint over the restart: the old
+        // child is still alive for part of it, so isRunning() says "up" about a
+        // gateway that is being replaced.
+        if (savingAddress) return
         applyStatus(GatewayService.isRunning())
     }
     /**
@@ -542,10 +634,18 @@ class HomeFragment : Fragment() {
             // Restart is what applies the new address; without it the write is
             // invisible until some later boot, which reads as a dead Set.
             GatewayService.restart(requireContext())
+            // The restart is a background stop-then-start, so this screen has
+            // to say the work is happening rather than look identical to a Set
+            // that did nothing. Both tunnels reconnect with the gateway, and on
+            // a slow stop that is several seconds of apparently frozen UI.
+            // savingAddress is what keeps the poll from repainting "Gateway
+            // running" from the OLD child while the new one is still booting.
+            savingAddress = true
+            applySavingState()
         }
         Toast.makeText(
             requireContext(),
-            if (wasRunning) "Address set. The gateway is restarting." else "Address set.",
+            if (wasRunning) getString(R.string.bind_set_restarting) else getString(R.string.bind_address_set),
             Toast.LENGTH_SHORT,
         ).show()
         refreshValidation()

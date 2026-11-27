@@ -85,6 +85,13 @@ class GatewayService : Service() {
         fun startedAt(): Long = InstanceRegistry.startedAt
     }
 
+    /** Guards [restarting]; see [restartAsync]. */
+    private val restartLock = Any()
+
+    /** True while a restart is running, so a second request is dropped. */
+    @Volatile
+    private var restarting = false
+
     private val binder = LocalBinder()
 
     inner class LocalBinder : Binder() {
@@ -122,7 +129,14 @@ class GatewayService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_RESTART -> {
-                restartGateway()
+                // Off the main thread. stopGateway waits up to 8s for the
+                // shutdown acknowledgement and then up to 10s for the exit,
+                // and onStartCommand runs on the main thread: a Set that
+                // changed the port blocked the UI for the whole budget, which
+                // on device is long enough for Android to show "9router-go
+                // isn't responding". The notification says the work is
+                // happening, so nothing is lost by not blocking.
+                restartAsync()
                 return START_STICKY
             }
             else -> startGateway()
@@ -149,6 +163,41 @@ class GatewayService : Service() {
         // preference the operator had just written was never applied.
         stopGateway(stopService = false)
         startGateway()
+    }
+
+    /**
+     * Runs [restartGateway] on a worker thread, one restart at a time.
+     *
+     * Two restarts are issued by one Set on purpose: the bind change restarts
+     * the gateway, and the tunnel re-enable in the new process needs the
+     * listener to exist. Letting them overlap is what produced a service with
+     * no live child earlier, so a second request that arrives while one is in
+     * flight is dropped - the restart already reads the configuration as it
+     * stands, so a queued duplicate would only restart the same values again.
+     */
+    private fun restartAsync() {
+        synchronized(restartLock) {
+            if (restarting) {
+                AppLog.w("GatewayService", "restart already in progress; request dropped")
+                return
+            }
+            restarting = true
+        }
+        updateNotification(getString(R.string.gateway_restarting))
+        Thread {
+            try {
+                restartGateway()
+            } catch (e: Exception) {
+                AppLog.e("GatewayService", "restart failed", e)
+                fail(getString(R.string.gateway_failed), e)
+            } finally {
+                synchronized(restartLock) { restarting = false }
+            }
+        }.apply {
+            name = "gateway-restart"
+            isDaemon = true
+            start()
+        }
     }
 
     /**
@@ -192,8 +241,13 @@ class GatewayService : Service() {
         }
 
         try {
+            val env = builder.environment()
             val started = startProcess(binary, builder)
-            InstanceRegistry.put(started)
+            InstanceRegistry.put(
+                started,
+                env["HOST"] ?: GatewayConfig(this).host,
+                env["PORT"]?.toIntOrNull() ?: GatewayConfig(this).portOrDefault(),
+            )
             // A child whose stdin were the inherited pipe would read EOF on the
             // menu; closing it is what makes the bare invocation boot the
             // server. See the class doc.
@@ -281,6 +335,11 @@ class GatewayService : Service() {
             if (stopService) stopSelf()
             return
         }
+        // Read the recorded address BEFORE the claim is released: releasing
+        // clears it, and the stop has to address the child that is actually
+        // running rather than the configuration as it stands now.
+        val launched = InstanceRegistry.address()
+
         // Release the claim before the shutdown, not after. The waiter thread
         // for this child is parked in waitFor() and wakes the moment the
         // gateway exits - which is before startGateway registers the
@@ -289,12 +348,23 @@ class GatewayService : Service() {
         // new child.
         InstanceRegistry.removeIfCurrent(current)
 
-        val port = GatewayConfig(this).portOrDefault()
+        // A wildcard bind is not a dialable address: the child listens on every
+        // interface and loopback is the one this process can reach. Measured on
+        // device, dialling `0.0.0.0:<port>` failed with "Failed to connect" for
+        // a gateway that was answering on 127.0.0.1, which turned every stop
+        // into destroy() and cut the SQLite drain the request exists for.
+        val host = launched?.first ?: GatewayConfig(this).host
+        val port = launched?.second ?: GatewayConfig(this).portOrDefault()
+        val stopHost = if (host == "0.0.0.0" || host == "::" || host.isEmpty()) {
+            GatewayConfig.DEFAULT_HOST
+        } else {
+            host
+        }
 
         val acknowledged = try {
             CompletableFuture
                 .supplyAsync {
-                    GatewayStop.request(GatewayLaunch.dataDir(this), GatewayConfig(this).host, port)
+                    GatewayStop.request(GatewayLaunch.dataDir(this), stopHost, port)
                 }
                 .get(8, TimeUnit.SECONDS)
         } catch (e: Exception) {

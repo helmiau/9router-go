@@ -157,6 +157,16 @@ func ProvideServer(p ServerParams) *http.Server {
 			} else {
 				stdlog.Println("Server stopped gracefully")
 			}
+			// Both connectors are children this process owns, and both must be
+			// gone before it exits. Leaving cloudflared alive is what made a
+			// port change produce a tunnel forwarding to the old port: the
+			// survivor held the PID file, so the next process's resume saw a
+			// live connector and skipped the enable. The embedded Tailscale
+			// node has the same shape - a userspace node whose listeners are
+			// closed only here - and a funnel left bound would answer for a
+			// gateway that no longer exists.
+			tunnel.Kill(resumePort())
+			tunnel.StopEmbeddedFunnel()
 			// Responses are all done by now, so every usage write they enqueued
 			// is in the queue: drain it so the last turns are not billed into
 			// nothing by the exit.
@@ -321,18 +331,38 @@ func startCloudflareResume(ctx context.Context, repo *db.Repo) {
 	if enabled, _ := raw["tunnelEnabled"].(bool); !enabled {
 		return
 	}
+	// A connector the previous process left behind must go, not be reused.
+	//
+	// tunnelEnabled survives a gateway restart, and so does cloudflared: it is
+	// a separate process, and nothing in this gateway's shutdown path kills it.
+	// IsRunning() then answered true, this function returned early, and the
+	// surviving connector kept forwarding to 127.0.0.1:<the OLD port> while the
+	// gateway listened on the new one. Measured on device after a Set from
+	// 20555 to 20556: pid 31637 still running with
+	// `--url http://127.0.0.1:20555`, zero "enable start" in the new process's
+	// log, and every public request answered 530 through a tunnel whose origin
+	// no longer existed. Killing by port and by PID here is what makes the
+	// resume a resume of the CURRENT configuration.
+	//
+	// The kill is unconditional when the operator has the tunnel enabled: a
+	// connector started by this very process cannot exist yet (this runs before
+	// ListenAndServe), so anything found is a leftover.
+	if pid := tunnel.LoadPID(); pid > 0 {
+		log.Info("tunnel", "replacing the connector left by the previous process", "pid", pid)
+	}
+	tunnel.Kill(resumePort())
 	if tunnel.IsRunning() {
-		return
+		// The kill is best-effort by design, so this is a real check rather
+		// than a formality: a connector that survived a SIGKILL is not one this
+		// process can reason about.
+		log.Warn("tunnel", "a cloudflared process survived the pre-resume kill; a second connector will fight it for the edge")
 	}
 	// The connector's health check probes the public hostname, which
 	// cloudflared forwards to 127.0.0.1:<port>. The wait for that listener
 	// lives inside the goroutine, not here: this hook returns before
 	// ListenAndServe runs, so blocking on the dial here would stall the whole
 	// server for the full budget and still find nothing.
-	port := 20130
-	if cfg := config.LoadConfig(); cfg != nil && cfg.Port > 0 {
-		port = cfg.Port
-	}
+	port := resumePort()
 	token, _ := raw["tunnelToken"].(string)
 	cfAPIToken, _ := raw["tunnelCfApiToken"].(string)
 	cfAccount, _ := raw["tunnelCfAccountId"].(string)
@@ -383,6 +413,15 @@ func startCloudflareResume(ctx context.Context, repo *db.Repo) {
 		}
 		log.Info("tunnel", "cloudflare resumed", "tunnelUrl", res.TunnelURL, "publicUrl", res.PublicURL)
 	}()
+}
+
+// resumePort is the port the gateway is about to listen on, which is the port
+// a resumed connector must forward to.
+func resumePort() int {
+	if cfg := config.LoadConfig(); cfg != nil && cfg.Port > 0 {
+		return cfg.Port
+	}
+	return 20130
 }
 
 // waitLocalListener blocks until the gateway accepts a connection on port, or

@@ -36,12 +36,40 @@ object InstanceRegistry {
     val isRunning: Boolean
         get() = process != null
 
+    /**
+     * The host and port the current child was launched with.
+     *
+     * Recorded at launch rather than read when it is needed. The stop path has
+     * to address the child that is running, and the configuration can already
+     * have been rewritten by the time it runs: a Set that changes the port
+     * writes the new value first, then stops the old child - so reading the
+     * config there dialled `0.0.0.0:<new port>`, the request failed, and the
+     * stop fell back to destroy(), cutting the SQLite writes the graceful path
+     * exists to drain. Measured on device: `shutdown request failed: Failed to
+     * connect to /0.0.0.0:20558` while the running child listened on 20557.
+     */
+    @Volatile
+    private var launchedHost: String = ""
+
+    @Volatile
+    private var launchedPort: Int = 0
+
     /** Records a freshly started child, replacing any dead one. */
-    fun put(started: Process) {
+    fun put(started: Process, host: String, port: Int) {
         synchronized(this) {
             child = started
             launchedAt = android.os.SystemClock.elapsedRealtime()
+            launchedHost = host
+            launchedPort = port
         }
+    }
+
+    /** The address the recorded child answers on, or null when none is known. */
+    fun address(): Pair<String, Int>? {
+        val host = launchedHost
+        val port = launchedPort
+        if (host.isEmpty() || port <= 0) return null
+        return host to port
     }
 
     /** Drops the claim. Safe to call when nothing is running. */
@@ -49,6 +77,8 @@ object InstanceRegistry {
         synchronized(this) {
             child = null
             launchedAt = 0L
+            launchedHost = ""
+            launchedPort = 0
         }
     }
 
@@ -67,6 +97,8 @@ object InstanceRegistry {
         if (child !== exited) return@synchronized false
         child = null
         launchedAt = 0L
+        launchedHost = ""
+        launchedPort = 0
         true
     }
 

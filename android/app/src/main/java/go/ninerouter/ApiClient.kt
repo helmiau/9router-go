@@ -42,8 +42,17 @@ import org.json.JSONObject
  *    every call, including the ones that stream a whole database export.
  */
 class ApiClient private constructor(
-    /** The gateway this client talks to. Resolved once, never re-targeted. */
-    private val baseUrl: String,
+    /**
+     * The gateway this client talks to, resolved per call.
+     *
+     * A function rather than a frozen string. The operator can change the port
+     * from this app, and the gateway then restarts on the new one; a client
+     * built at screen-open and kept foreverized kept dialling the old port, so
+     * after a Set the tunnel card read "off" while `/api/tunnel/status` on the
+     * new port answered `connected`. Resolving here means the object can stay
+     * long-lived - which it is, one per section - without pinning an address.
+     */
+    private val baseUrl: () -> String,
     /** The data directory the bound gateway derives its CLI token from. */
     private val dataDir: java.io.File,
     private val appContext: android.content.Context,
@@ -56,7 +65,7 @@ class ApiClient private constructor(
      * sign for one directory while calling another.
      */
     constructor(context: Context) : this(
-        GatewayLaunch.baseUrl(context),
+        { GatewayLaunch.baseUrl(context) },
         GatewayLaunch.dataDir(context),
         context,
     )
@@ -258,7 +267,7 @@ class ApiClient private constructor(
         return this
     }
 
-    private fun url(path: String): String = baseUrl + path.removePrefix("/")
+    private fun url(path: String): String = baseUrl() + path.removePrefix("/")
 
     private fun jsonBody(body: JSONObject): RequestBody =
         body.toString().toRequestBody(JSON_MEDIA_TYPE)
