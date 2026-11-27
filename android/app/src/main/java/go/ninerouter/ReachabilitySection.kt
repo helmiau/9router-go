@@ -956,6 +956,12 @@ class ReachabilitySection(
         fillIfEmpty(cfZoneField, status.cfZone)
         fillIfEmpty(domainField, status.customDomain)
         fillIfEmpty(tsKeyField, status.tailscaleAuthKey)
+        val domainLayout = root.findViewById<TextInputLayout>(R.id.field_domain_layout)
+        val liveAddress = status.publicUrl.ifBlank { status.tunnelUrl }
+        domainLayout.helperText = host.getString(
+            if (liveAddress.isNotBlank()) R.string.tunnel_domain_live else R.string.tunnel_domain_unknown,
+            liveAddress,
+        )
         errorText.text = status.friendlyError
         errorText.visibility = if (status.error.isBlank()) View.GONE else View.VISIBLE
         renderConnector(
