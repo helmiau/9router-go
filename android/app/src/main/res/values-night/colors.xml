@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+  Night-only colour overrides.
+
+  `icon_muted` is the tint on the address row's leading icon and its copy
+  affordance. The light value (#6B5D54) is a warm brown that measures 6.33:1
+  on white, which is fine on the light theme; on the night card (#1E2022) the
+  same hex measures 2.58:1, under the 3:1 floor for a meaningful graphic
+  (WCAG 2.2 SC 1.4.11), so the icons read as smudges. #A68C7E keeps the warm
+  hue and measures 5.29:1 on the night card and 6.02:1 on the night canvas.
+-->
+<resources>
+    <color name="icon_muted">#A68C7E</color>
+</resources>

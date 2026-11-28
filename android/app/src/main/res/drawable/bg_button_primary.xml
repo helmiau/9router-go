@@ -1,4 +1,0 @@
-  button: 56dp tall, 10dp radius (`rounded-md`), terracotta #E56A4A fill,
-  white bold label. On this screen that action is "Start gateway" /
-            <solid android:color="#C9522F" />
-            <solid android:color="#E56A4A" />

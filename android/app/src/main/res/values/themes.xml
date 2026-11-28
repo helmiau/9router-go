@@ -51,6 +51,17 @@
              interactive accent: active gateway state, filled action buttons,
              active tab indicators. -->
         <item name="colorPrimary">#E56A4A</item>
+        <!--
+             The controls Material resolves from `colorSecondary` rather than
+             `colorPrimary`: a plain CheckBox, a RadioButton, and a Switch's
+             unchecked track. Left unset, Material3 substitutes its own default,
+             which is a lavender (#CCC2DC measured on device) that belongs to no
+             palette here - a checked box read as another product's accent next
+             to terracotta buttons. Pointing it at the accent makes every
+             selected control on the app say the same thing.
+          -->
+        <item name="colorSecondary">#E56A4A</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <!--
              The accent as *text and icon ink*, for a surface that is itself
@@ -354,7 +365,19 @@
       further fails there rather than on a device.
     -->
     <style name="Widget.App.Button.Compact" parent="Widget.Material3.Button">
-        <item name="android:background">@drawable/bg_button_primary</item>
+        <!--
+          No `android:background` here, on purpose. A shape drawable set there
+          pins its own corners, so `cornerRadius` below never reaches the
+          widget - which is why Run/Restart/Set still read as 10dp rectangles
+          next to the rounded Secondary. Using `backgroundTint` instead lets
+          MaterialButton build the pill itself from that corner radius.
+
+          The tint is the darker terracotta #C24E2F rather than the raw accent
+          #E56A4A: a white label on #E56A4A measures 3.23:1, under the 4.5:1
+          floor for a 14sp bold label (WCAG 2.2 SC 1.4.3), while #C24E2F
+          measures 4.75:1 and stays clear of the stop button's error red.
+        -->
+        <item name="backgroundTint">@color/button_primary</item>
         <item name="android:textColor">#FFFFFF</item>
         <!--
           The leading icon has to follow the label's colour so the button

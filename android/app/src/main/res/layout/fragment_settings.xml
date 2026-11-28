@@ -23,9 +23,17 @@
           in-app browser cannot drift apart.
         -->
 
+        <!--
+          `0dp` plus `layout_weight="1"` rather than `match_parent`: the save
+          bar below is a sibling in this column, and a ScrollView that claimed
+          the whole height would push it off the bottom of the screen. The
+          dashboard form is 69 rows, so the bar has to stay reachable without
+          scrolling back through them.
+        -->
         <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:background="?attr/backgroundColor"
             android:fitsSystemWindows="true">
 
@@ -321,6 +329,22 @@
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
+        <!--
+          The dashboard form's Save/Discard bar, filled by
+          DashboardSettingsSection. A slot rather than a bar built in the
+          section: the section lives inside the ScrollView above, and a bar
+          placed at the end of a 69-row form is only reachable after scrolling
+          to the bottom of it - the opposite of what "save what you just
+          changed" needs.
+          A LinearLayout rather than a FrameLayout because the section appends
+          to it by id, and the row containers it builds are LinearLayouts; the
+          type mismatch surfaced only as a ClassCastException on open.
+        -->
+        <LinearLayout
+            android:id="@+id/settings_save_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
 
     </LinearLayout>
 

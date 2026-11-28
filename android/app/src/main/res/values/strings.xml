@@ -50,9 +50,9 @@
     <string name="address_kind_internet">Internet</string>
     <string name="address_kind_tailnet">Tailnet</string>
     <string name="gateway_starting">Gateway %1$s starting…</string>
-    <string name="gateway_running">Gateway running</string>
-    <string name="gateway_restarting">Applying the new address…</string>
-    <string name="bind_address_set">Address set.</string>
+    <string name="gateway_running">Gateway running</string>
+    <string name="gateway_restarting">Applying the new address…</string>
+    <string name="bind_address_set">Address set.</string>
     <string name="bind_set_restarting">Applying the new address. Tunnels reconnecting…</string>
     <string name="gateway_stopped">Gateway stopped</string>
     <string name="gateway_failed">Gateway failed to start</string>
@@ -108,6 +108,8 @@
     <string name="auto_login_hint">1. Stores the password on this device so the dashboard opens already signed in.\n2. The session cookie is unreadable by the app, so this is the only way it can sign you in.\n3. It is stored in the app\'s own settings and is included in the device backup.\n4. Turn off to type the password on every open instead.</string>
     <string name="password_reset_confirm">This clears the stored password and returns the dashboard to the default. You will have to sign in with the default, and the gateway will ask you to change it before remote access. Continue?</string>
     <string name="password_reset_needs_gateway">Reset needs a running gateway: start it, then try again.</string>
+    <string name="password_reset_toast_ok">Password reset to default</string>
+    <string name="password_reset_toast_failed">Reset failed: %1$s</string>
     <string name="password_reset_cli_title">9router-go CLI</string>
     <string name="password_reset_cli_step_gateway">Checking gateway&#8230;</string>
     <string name="password_reset_cli_step_settings">9router-go Settings &gt; Reset Password to Default</string>

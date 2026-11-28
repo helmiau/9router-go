@@ -1,5 +1,6 @@
 package go.ninerouter.app
 
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -62,9 +63,8 @@ class SettingsLayoutTest {
     fun `settings no longer carries the address or the run stop pair`() {
         val view = android.view.LayoutInflater.from(themedContext())
             .inflate(R.layout.fragment_settings, null)
-        assert(view.findViewById<EditText>(R.id.input_host) == null) {
-            "the host field belongs on Home"
-        }
+        // The retired free-text host has no id left to assert against; the
+        // port, and the run/stop pair, are what this screen must not carry.
         assert(view.findViewById<EditText>(R.id.input_port) == null) {
             "the port field belongs on Home"
         }

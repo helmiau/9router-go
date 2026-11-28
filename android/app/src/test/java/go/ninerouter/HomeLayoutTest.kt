@@ -136,8 +136,13 @@ class HomeLayoutTest {
             "the fields sit above the summary line"
         }
         val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
-        check(fields.findViewById<View>(R.id.input_host) != null) {
-            "the host field is missing from the bind card"
+        // The free-text host is gone. Binding to the local network is the
+        // `switch_lan` toggle on this card, and the two-option host group lives
+        // on Settings with the rest of the network section. The old assertion
+        // named `input_host`, an id that had been deleted, so the unit-test
+        // source set stopped compiling.
+        check(fields.findViewById<View>(R.id.switch_lan) != null) {
+            "the local-network switch is missing from the bind card"
         }
         check(fields.findViewById<View>(R.id.input_port) != null) {
             "the port field is missing from the bind card"

@@ -34,6 +34,16 @@ class DashboardSettingsSection(
     private val scope: CoroutineScope,
     private val store: DashboardSettingsStore,
     /**
+     * Where the Save/Discard bar goes.
+     *
+     * A slot outside the ScrollView rather than a sibling of the rows: the
+     * rows are 69 of them inside a scrolling column, and a bar at the end of
+     * that column is only reachable after scrolling past all of them. The
+     * operator changes a field at the top and the one control that commits it
+     * has to be on screen without hunting.
+     */
+    private val barHost: LinearLayout?,
+    /**
      * Where the security rows go.
      *
      * A slot at the top of the Settings screen, inside the password card,
@@ -71,7 +81,39 @@ class DashboardSettingsSection(
     val view: View get() = container
 
     /**
-     * Loads the stored settings and builds the screen.
+     * Whether the Save/Discard bar is showing.
+     *
+     * The only signal on this screen that something differs from the gateway,
+     * and the thing a test can read without reaching into the rows: the
+     * toggles are built in code rather than a layout, so they carry no ids
+     * to look up.
+     */
+    fun saveBarVisibility(): Int = saveBar.visibility
+
+    /**
+     * The form's boolean rows, in the order they were added.
+     *
+     * Exposed for the save-bar test: a switch built in code has no id to look
+     * up, and the bar is what the test reads the change through.
+     */
+    val checkboxes: List<com.google.android.material.materialswitch.MaterialSwitch>
+        get() {
+            val found = mutableListOf<com.google.android.material.materialswitch.MaterialSwitch>()
+            fun scan(view: android.view.View) {
+                when (view) {
+                    is com.google.android.material.materialswitch.MaterialSwitch -> found += view
+                    is android.view.ViewGroup -> for (i in 0 until view.childCount) scan(view.getChildAt(i))
+                }
+            }
+            // The rows may be drawn into the security slot at the top of the
+            // screen rather than into the form's own container; read both.
+            scan(container)
+            scan(securityTarget())
+            return found
+        }
+
+    /**
+     * Re-reads the stored settings and builds the screen.
      *
      * On failure the screen is not built: an empty form saved back would send
      * every field as unset, which the server would read as "clear these". The
@@ -176,18 +218,11 @@ class DashboardSettingsSection(
          * picks something.
          */
         fun initial(): Any? = read()
-        /**
-         * Called when the operator changes the control, if the control can
-         * report it.
-         *
-         * Used to keep the sticky save bar honest: it has to know whether
-         * anything differs from the loaded copy without reading every field on
-         * every keystroke of every row. A control that cannot report a change
-         * leaves this null, and the bar is refreshed when the screen is built
-         * and when a save lands instead.
-         */
-        val onChange: (() -> Unit)?
-            get() = null
+        // There is no `onChange` here on purpose. Each control calls
+        // `refreshSaveBar()` from its own change listener, at the point where
+        // the change happens; an interface-level callback was declared once
+        // and never invoked by the row, which is what made the whole form
+        // unsaveable.
     }
 
     /**
@@ -309,22 +344,30 @@ class DashboardSettingsSection(
         initial: Boolean?,
         onChange: (Boolean) -> Unit
     ): Editor {
-        val cb = CheckBox(activity)
-        cb.isChecked = initial == true
-        cb.setOnCheckedChangeListener { _, checked -> onChange(checked) }
+        // A switch, not a checkbox: the dashboard's own Display preference row
+        // on the same screen is a MaterialSwitch, and a row that flips the same
+        // kind of value with a different widget read as a second design system.
+        // The 48dp minHeight is the thumb's touch target.
+        val sw = com.google.android.material.materialswitch.MaterialSwitch(activity).apply {
+            isChecked = initial == true
+            minHeight = 48.dp
+        }
+        sw.setOnCheckedChangeListener { _, checked ->
+            onChange(checked)
+            // The bar is what tells the operator there is something to save,
+            // and it is the only such signal on this screen. It used to be
+            // refreshed from an `Editor.onChange` callback that the row never
+            // invoked, so a toggled switch changed the widget and nothing
+            // else: no bar, no save, and the setting was lost on the next
+            // reload. Refreshing here is what closes that hole.
+            refreshSaveBar()
+        }
         return object : Editor {
             override fun read() = sw.isChecked
             override fun view() = sw
-            override val onChange: (() -> Unit)? get() = { refreshSaveBar() }
         }
     }
 
-            // The dropdown's item click is the change: the field is not
-            // editable, so there is no keystroke to listen for.
-            override val onChange: (() -> Unit)? get() = {
-                ac.setOnItemClickListener { _, _, _, _ -> refreshSaveBar() }
-                refreshSaveBar()
-            }
     // --- Build ----------------------------------------------------------
     private fun build() {
         container.removeAllViews()
@@ -377,17 +420,28 @@ class DashboardSettingsSection(
             setPadding(16.dp, 8.dp, 16.dp, 8.dp)
         }
         saveBar = bar
+        val buttonParams = LinearLayout.LayoutParams(
+            0,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { weight = 1f }
         saveButton = Button(activity).apply {
             text = activity.getString(R.string.ds_action_save)
+            layoutParams = buttonParams
             setOnClickListener { save() }
         }
         discardButton = Button(activity).apply {
             text = activity.getString(R.string.ds_action_discard)
+            layoutParams = LinearLayout.LayoutParams(buttonParams).apply {
+                marginStart = 8.dp
+            }
             setOnClickListener { confirmDiscard() }
         }
         bar.addView(saveButton)
         bar.addView(discardButton)
-        container.addView(bar)
+        // The bar is re-attached on every build, so a rebuild must not stack a
+        // second copy: a view that already has a parent throws on addView.
+        (bar.parent as? android.view.ViewGroup)?.removeView(bar)
+        (barHost ?: container).addView(bar)
     }
     /**
      * Asks before throwing edits away.

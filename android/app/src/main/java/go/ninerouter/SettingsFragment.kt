@@ -218,6 +218,9 @@ class SettingsFragment : Fragment() {
             activity = requireContext(),
             scope = viewLifecycleOwner.lifecycleScope,
             store = DashboardSettingsStore(ApiClient(requireContext())),
+            // Outside the ScrollView that holds the rows: the form is 69 rows,
+            // and Save has to be on screen when a field near the top is edited.
+            barHost = root.findViewById(R.id.settings_save_bar),
             // The security toggles draw into the password card at the top of
             // the screen, where they are the first thing an operator reads,
             // rather than at the tail of this form.
@@ -616,12 +619,32 @@ class SettingsFragment : Fragment() {
                         // Keeping it would spend a login attempt discovering
                         // that, and a second one confirming it.
                         passwordStore.clear()
+                        // The transcript lives in a dialog the operator can
+                        // dismiss, and the reset is the one action on this
+                        // screen that cannot be undone - so the result is
+                        // surfaced as a toast too, and logged, rather than
+                        // living only in a window that closes.
+                        Toast.makeText(
+                            requireContext(),
+                            R.string.password_reset_toast_ok,
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        AppLog.i(
+                            LOG_TAG,
+                            "password reset: gateway accepted, stored credential cleared",
+                        )
                     }
                     else -> {
                         dot.setBackgroundResource(R.drawable.bg_status_dot_error)
                         val why = (outcome as? ApiClient.Result.Refused)?.message
                             ?: getString(R.string.password_reset_needs_gateway)
                         append(getString(R.string.password_reset_cli_failed, why))
+                        Toast.makeText(
+                            requireContext(),
+                            getString(R.string.password_reset_toast_failed, why),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        AppLog.w(LOG_TAG, "password reset failed: $why")
                     }
                 }
                 run.isEnabled = true

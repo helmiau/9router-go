@@ -24,6 +24,23 @@
     <color name="icon_muted">#6B5D54</color>
 
     <!--
+      The verb buttons' fills, held as colours rather than inlined in the
+      drawables so a contrast test can read the value the operator sees.
+      The raw accent #E56A4A carries a white label at 3.23:1, under the 4.5:1
+      floor for the 14sp bold verb labels (bold text only reaches the 3:1
+      large-text floor at 18.66px, so it is not large text). Both are one step
+      darker in the same hue, which clears AA:
+      - `button_primary` #C24E2F → white label 4.75:1
+      - `button_stop`    #B3261E → white label 6.54:1
+      Run and stop sit 2.34:1 apart, which is what keeps the destructive verb
+      from reading as the same block as the safe one.
+    -->
+    <color name="button_primary">#C24E2F</color>
+    <color name="button_primary_pressed">#A8431F</color>
+    <color name="button_stop">#B3261E</color>
+    <color name="button_stop_pressed">#8C1D18</color>
+
+    <!--
       The quota bar's three states. These are semantic state colours, not
       theme accents, so both themes carry the same values: the design system's
       status-success green, an amber that reads as "close to the limit" next to
