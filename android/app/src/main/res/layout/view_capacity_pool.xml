@@ -86,10 +86,10 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/pool_add"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.App.Button.Compact.Secondary"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:text="Add Model"
             app:icon="@drawable/ic_add" />
     </LinearLayout>

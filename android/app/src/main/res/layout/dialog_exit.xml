@@ -59,32 +59,25 @@
 
         <Button
             android:id="@+id/exit_confirm"
-            style="@style/Widget.Material3.Button"
+            style="@style/Widget.App.Button.Compact.Stop"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:fontFamily="@font/plus_jakarta_sans_semibold"
-            android:text="@string/exit_dialog_leave"
-            android:textColor="?attr/colorOnPrimary"
-            android:textSize="14sp" />
+            android:text="@string/exit_dialog_leave" />
 
         <Button
             android:id="@+id/exit_background"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.App.Button.Compact.Secondary"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:fontFamily="@font/plus_jakarta_sans_semibold"
-            android:text="@string/exit_dialog_background"
-            android:textSize="14sp" />
+            android:text="@string/exit_dialog_background" />
 
         <Button
             android:id="@+id/exit_cancel"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.App.Button.Compact.Secondary"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:fontFamily="@font/plus_jakarta_sans_semibold"
-            android:text="@string/cancel"
-            android:textSize="14sp" />
+            android:layout_height="wrap_content"
+            android:text="@string/cancel" />
     </LinearLayout>
 </FrameLayout>

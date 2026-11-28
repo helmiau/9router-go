@@ -55,6 +55,14 @@ class HomeFragment : Fragment() {
     private lateinit var stopButton: Button
     private lateinit var saveButton: Button
     private lateinit var lanSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    // The two startup triggers and the battery exemption. Moved here from
+    // Settings: all three are about keeping the gateway up, which is this
+    // screen's job, not a preference to file away.
+    private lateinit var startOnOpenSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var startOnBootSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var permissionFlow: PermissionFlow
+    private lateinit var batteryExemptStatus: TextView
+    private lateinit var batteryExemptButton: Button
     private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
     private lateinit var validationText: TextView
     private lateinit var statusUptime: TextView
@@ -113,6 +121,11 @@ class HomeFragment : Fragment() {
         stopButton = view.findViewById(R.id.button_stop)
         saveButton = view.findViewById(R.id.button_save)
         lanSwitch = view.findViewById(R.id.switch_lan)
+        startOnOpenSwitch = view.findViewById(R.id.switch_start_on_open)
+        startOnBootSwitch = view.findViewById(R.id.switch_start_on_boot)
+        permissionFlow = PermissionFlow(requireContext())
+        batteryExemptStatus = view.findViewById(R.id.battery_exempt_status)
+        batteryExemptButton = view.findViewById(R.id.button_battery_exempt)
         portInput = view.findViewById(R.id.input_port)
         validationText = view.findViewById(R.id.validation_text)
         statusUptime = view.findViewById(R.id.status_uptime)
@@ -151,6 +164,21 @@ class HomeFragment : Fragment() {
         }
         lanSwitch.setOnCheckedChangeListener { _, _ -> refreshValidation() }
         portInput.addTextChangedListener(watcher)
+        // Startup and battery-exemption wiring, moved here from Settings. Each
+        // switch writes its own setting on the press and nothing else: the
+        // app-open one takes effect on the next open, the boot one on the next
+        // boot. The listener is set after isChecked so the initial render does
+        // not write back a value the operator never chose.
+        startOnOpenSwitch.isChecked = GatewayConfig(requireContext()).startOnAppOpen
+        startOnBootSwitch.isChecked = GatewayConfig(requireContext()).startOnBoot
+        startOnOpenSwitch.setOnCheckedChangeListener { _, checked ->
+            GatewayConfig(requireContext()).startOnAppOpen = checked
+        }
+        startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
+            GatewayConfig(requireContext()).startOnBoot = checked
+        }
+        batteryExemptButton.setOnClickListener { requestBatteryExemption() }
+        refreshBatteryExemption()
         addressList = view.findViewById(R.id.address_list)
         telemetryList = view.findViewById(R.id.telemetry_list)
         // Telemetry is posted back to the main thread because it is read on
@@ -476,11 +504,63 @@ class HomeFragment : Fragment() {
             .setNegativeButton(R.string.cancel, null)
             .show()
     }
+    /**
+     * Asks the system to stop suspending the gateway when the screen is off.
+     *
+     * The dialog is the system's own and it names this app, so the operator
+     * grants something they can read rather than a setting the app toggles
+     * behind them. The app-details page is the fallback: several OEM builds
+     * ship without the dialog, and a tap that silently does nothing is worse
+     * than one that lands on the page where the same decision can be made.
+     *
+     * Nothing is retried after the dialog: the state is re-read on every
+     * resume, so the row shows the outcome without the app having to track
+     * whether the operator said yes.
+     */
+    private fun requestBatteryExemption() {
+        if (permissionFlow.isBatteryExempt()) {
+            Toast.makeText(requireContext(), R.string.battery_exempt_granted, Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { startActivity(permissionFlow.batteryExemptIntent()) }
+            .onFailure { openBatterySettings() }
+    }
+
+    /** The app-details Settings page, where the exemption can be granted or revoked. */
+    private fun openBatterySettings() {
+        runCatching { startActivity(permissionFlow.batterySettingsIntent()) }
+            .onFailure {
+                Toast.makeText(requireContext(), R.string.battery_settings_unavailable, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /**
+     * Reports the current exemption state, which the system owns.
+     *
+     * Read live rather than cached: the operator can revoke it from system
+     * Settings at any time, and a cached "exempt" would have this row promising
+     * the gateway survives while the platform is killing it.
+     */
+    private fun refreshBatteryExemption() {
+        val exempt = permissionFlow.isBatteryExempt()
+        batteryExemptStatus.text = getString(
+            if (exempt) R.string.battery_exempt_granted else R.string.battery_exempt_denied,
+        )
+        batteryExemptButton.setText(
+            if (exempt) R.string.battery_exempt_settings else R.string.battery_exempt_action,
+        )
+    }
+
     override fun onResume() {
         super.onResume()
         startPoller()
         refreshStatus()
         refreshValidation()
+        // Battery exemption is granted in a system dialog that takes the
+        // operator out of this screen, so the state it changed is only
+        // observable on the way back. Reading it here keeps the row honest
+        // after the operator revokes it from system Settings.
+        if (::permissionFlow.isInitialized) refreshBatteryExemption()
         // Re-read on every resume: the connector can be started or stopped from
         // the dashboard, and an address that was published while this screen
         // was in the background is the one thing here that must not be stale.

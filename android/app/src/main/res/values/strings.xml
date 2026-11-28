@@ -62,7 +62,7 @@
     <!-- Settings -->
     <string name="section_configuration">Configuration</string>
     <string name="bind_lan_label">Reachable on this network</string>
-    <string name="bind_lan_hint">Binds 0.0.0.0 as well as loopback, so other devices on this Wi-Fi can open the dashboard. Anyone on the network can try to sign in, so keep a dashboard password set. Turn this off to serve this device only.</string>
+    <string name="bind_lan_hint">1. Binds 0.0.0.0 as well as loopback, so other devices on this Wi-Fi can open the dashboard.\n2. Anyone on the network can try to sign in, so keep a dashboard password set.\n3. Turn off to serve this device only.</string>
     <string name="field_port">Port</string>
     <string name="action_run">Run</string>
     <string name="action_restart">Restart</string>
@@ -105,7 +105,7 @@
          above, and what it does with it is sign in to the dashboard so the
          password is not typed on every open. -->
     <string name="field_auto_login">Sign in to the dashboard automatically</string>
-    <string name="auto_login_hint">Stores the password on this device so the dashboard opens already signed in. The session cookie is unreadable by the app, so this is the only way it can sign in for you. It is stored in the app\'s own settings and is included in the device backup. Turn it off to type the password on every open instead.</string>
+    <string name="auto_login_hint">1. Stores the password on this device so the dashboard opens already signed in.\n2. The session cookie is unreadable by the app, so this is the only way it can sign you in.\n3. It is stored in the app\'s own settings and is included in the device backup.\n4. Turn off to type the password on every open instead.</string>
     <string name="password_reset_confirm">This clears the stored password and returns the dashboard to the default. You will have to sign in with the default, and the gateway will ask you to change it before remote access. Continue?</string>
     <string name="password_reset_needs_gateway">Reset needs a running gateway: start it, then try again.</string>
     <string name="password_reset_cli_title">9router-go CLI</string>
@@ -390,9 +390,9 @@
     -->
     <string name="section_startup">Startup</string>
     <string name="field_start_on_open">Start the gateway when the app opens</string>
-    <string name="start_on_open_hint">The gateway is what every screen in this app serves, so it starts with the host instead of waiting for the dashboard tab or the Run button. Turn it off to start it by hand.</string>
+    <string name="start_on_open_hint">1. The gateway is what every screen serves, so it starts with the host instead of waiting for the dashboard tab or the Run button.\n2. Turn off to start it by hand.</string>
     <string name="field_start_on_boot">Start the gateway when the device starts</string>
-    <string name="start_on_boot_hint">Runs the gateway in the background after a restart, without opening the app. Android only delivers the boot broadcast to an app that has been opened at least once, so this takes effect from the first boot after you have opened the app.</string>
+    <string name="start_on_boot_hint">1. Runs the gateway in the background after a restart, without opening the app.\n2. Android delivers the boot broadcast only to an app opened at least once, so this takes effect from the first boot after you open the app.</string>
     <!--
         The notification permission's own copy. Asked on a cold open, before
         anything depends on it, and the rationale is shown only after a first
@@ -410,7 +410,7 @@
     -->
     <string name="section_background">Keep running</string>
     <string name="field_battery_exempt">Let the gateway keep running with the screen off</string>
-    <string name="battery_exempt_hint">The phone suspends background apps to save power, and a suspended gateway stops answering while it still looks like it is running. Exempting it keeps the listener up with the screen off.</string>
+    <string name="battery_exempt_hint">1. The phone suspends background apps to save power — a suspended gateway stops answering while still appearing to run.\n2. Exempting it keeps the listener up with the screen off.</string>
     <string name="battery_exempt_granted">Exempt — the gateway keeps running with the screen off.</string>
     <string name="battery_exempt_denied">Not exempt — the phone may stop the gateway while the screen is off.</string>
     <string name="battery_exempt_action">Ask for exemption</string>
@@ -522,12 +522,15 @@
          theme is a separate setting on the profile page, and this app cannot
          reach it because the dashboard session cookie is httpOnly. -->
     <string name="section_appearance">Appearance</string>
+    <!-- The theme dropdown\'s field label, matching the channel selector above. -->
+    <string name="field_theme">Theme</string>
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_note">Changes this app. The dashboard keeps its own theme — set it in Dashboard \u2192 Settings.</string>
+    <string name="section_advanced_settings">Dashboard display</string>
     <string name="field_advanced_settings">Advanced settings</string>
-    <string name="advanced_settings_hint">Unfolds the currency rates, the Sidebar card and the per-panel Usage list in the dashboard\'s Settings. Folding them back changes nothing about what they do.</string>
+    <string name="advanced_settings_hint">1. Unfolds the currency rates, the Sidebar card and the per-panel Usage list in the dashboard\'s Settings.\n2. Folding them back changes nothing they do.</string>
     <!-- Dashboard settings screens. Two screens (Settings and Token Saver)
          render the same rows from DashboardSettingsSection, so every label
          lives here rather than inline: the row's key is the dashboard's own

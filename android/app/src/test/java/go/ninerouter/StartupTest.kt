@@ -167,31 +167,32 @@ class StartupTest {
     }
 
     /**
-     * The Settings screen opens with both switches readable.
+     * The Home screen opens with both startup switches readable.
      *
      * This is the regression test for the crash that shipped the setting:
-     * `SettingsFragment` declares its inflated layout as a `lateinit root`
-     * field and every helper reaches through it, but onCreateView never
-     * assigned it - the first helper to run, reflectBindHost(), threw
-     * UninitializedPropertyAccessException and the screen died on open. The
-     * switches were invisible on a device because the screen carrying them
-     * could not be opened at all.
+     * a fragment declaring its inflated layout as a `lateinit root` field where
+     * every helper reaches through it, but onCreateView never assigned it - the
+     * first helper threw UninitializedPropertyAccessException and the screen
+     * carrying the switches died on open. The switches were invisible on a
+     * device because the screen carrying them could not be opened at all.
      *
-     * Inflating the fragment here is what catches it: the exception surfaces
-     * as a test failure rather than as a Settings screen an operator cannot
-     * reach. The switch states are read back as the observable outcome.
+     * The switches now live on Home rather than Settings: both triggers are
+     * gateway lifecycle, and Home is where an operator keeps the gateway up.
+     * The screen under test follows them there. Inflating the fragment here is
+     * what catches the crash: the exception surfaces as a test failure rather
+     * than as a screen an operator cannot reach.
      */
     @Test
-    fun `settings opens and shows both startup switches`() {
+    fun `home opens and shows both startup switches`() {
         val config = config()
         config.startOnAppOpen = true
         config.startOnBoot = false
         val controller: ActivityController<androidx.fragment.app.FragmentActivity> =
             Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup()
-        val fragment = SettingsFragment()
+        val fragment = HomeFragment()
         controller.get().supportFragmentManager
             .beginTransaction()
-            .add(android.R.id.content, fragment, "settings")
+            .add(android.R.id.content, fragment, "home")
             .commitNowAllowingStateLoss()
         val root = fragment.requireView()
         val openSwitch = root.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(

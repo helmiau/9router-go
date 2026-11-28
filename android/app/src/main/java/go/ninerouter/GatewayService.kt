@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 
 /**
  * Owns the gateway child process.
@@ -34,6 +35,7 @@ import java.util.concurrent.TimeUnit
  */
 class GatewayService : Service() {
     companion object {
+        private const val TAG = "GatewayService"
         const val ACTION_STOP = "go.ninerouter.app.action.STOP"
         const val ACTION_START = "go.ninerouter.app.action.START"
         const val ACTION_RESTART = "go.ninerouter.app.action.RESTART"
@@ -335,6 +337,10 @@ class GatewayService : Service() {
             if (stopService) stopSelf()
             return
         }
+        // The connectors live in the gateway process, so they are torn down
+        // here, while the gateway can still answer — after the shutdown they
+        // only report Unreachable and the gateway-side state stays stale.
+        teardownTunnels()
         // Read the recorded address BEFORE the claim is released: releasing
         // clears it, and the stop has to address the child that is actually
         // running rather than the configuration as it stands now.
@@ -390,6 +396,51 @@ class GatewayService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    /**
+     * Ends the Cloudflare and Tailscale connectors, best effort.
+     *
+     * Both live in the gateway process, which the stop or restart above is
+     * about to take down, and neither survives it: cloudflared's child is gone
+     * with the gateway, and an embedded Tailscale node does not answer a
+     * status probe on a port nobody is listening on. So a stop that only
+     * drained the gateway left a public address pointing at a dead port and a
+     * node that still thought it was up.
+     *
+     * Off the caller's thread: these are network calls, and stopGateway can be
+     * reached from onDestroy, which runs on the main thread. Each call is
+     * guarded on its own so one refusal does not skip the other, and the
+     * outcome is logged rather than surfaced — the gateway going down is the
+     * user-visible effect, and a failed tunnel teardown is retried by the next
+     * start.
+     */
+    private fun teardownTunnels() {
+        CompletableFuture
+            .supplyAsync {
+                val api = TunnelApiClient(this@GatewayService)
+                runBlocking {
+                    runCatching { api.disable() }
+                        .onFailure { AppLog.w(TAG, "tunnel teardown failed", it) }
+                        .onSuccess { r ->
+                            if (r is TunnelApiClient.Result.Unreachable) {
+                                AppLog.w(TAG, "cloudflare teardown not acknowledged")
+                            } else {
+                                AppLog.i(TAG, "cloudflare tunnel stopped with gateway")
+                            }
+                        }
+                    runCatching { api.tailscaleDisable() }
+                        .onFailure { AppLog.w(TAG, "tailscale teardown failed", it) }
+                        .onSuccess { r ->
+                            if (r is TunnelApiClient.Result.Unreachable) {
+                                AppLog.w(TAG, "tailscale teardown not acknowledged")
+                            } else {
+                                AppLog.i(TAG, "tailscale stopped with gateway")
+                            }
+                        }
+                }
+            }
+            .get(20, TimeUnit.SECONDS)
     }
 
     /**

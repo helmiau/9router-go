@@ -45,6 +45,9 @@ import java.io.File
  * gateway at that moment.
  */
 class SettingsFragment : Fragment() {
+    private companion object {
+        const val LOG_TAG = "Settings"
+    }
     /**
      * The inflated layout, held as a field rather than read through the
      * fragment's own `view` property: that property is nullable and it is
@@ -61,22 +64,14 @@ class SettingsFragment : Fragment() {
     private lateinit var newPasswordInput: EditText
     private lateinit var confirmPasswordInput: EditText
     private lateinit var passwordStatus: TextView
-    private lateinit var autoLoginCheckbox: android.widget.CheckBox
+    private lateinit var autoLoginSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var passwordStore: DashboardPasswordStore
     private lateinit var updateStatus: TextView
     private lateinit var checkUpdateButton: Button
     private lateinit var gatewayBinaryStatus: TextView
     private lateinit var updateGatewayButton: Button
-    private lateinit var bindHostStatus: TextView
-    private lateinit var startOnOpenSwitch: com.google.android.material.materialswitch.MaterialSwitch
-    private lateinit var startOnBootSwitch: com.google.android.material.materialswitch.MaterialSwitch
-    private lateinit var permissionFlow: PermissionFlow
-    private lateinit var batteryExemptStatus: TextView
-    private lateinit var batteryExemptButton: Button
     private lateinit var themeController: ThemeController
-    private lateinit var themeGroup: android.widget.RadioGroup
-    private lateinit var dashboardSettings: DashboardSettingsSection
-
+    private lateinit var themeInput: AutoCompleteTextView
     /** The tenant panel's rows, kept so a rebuild does not re-prompt for a credential. */
     private lateinit var displayPrefs: DashboardDisplayPrefs
     private lateinit var advancedSettingsSwitch: com.google.android.material.materialswitch.MaterialSwitch
@@ -91,7 +86,7 @@ class SettingsFragment : Fragment() {
         // through `root`, and the field is declared lateinit because the
         // fragment's own `view` property is nullable and cleared on the way
         // out of the view lifecycle. It has to be assigned here, before any
-        // helper runs: reflectBindHost() below is the first of them, and an
+        // helper runs: reflectTheme() below is the first of them, and an
         // unassigned `root` is an UninitializedPropertyAccessException that
         // takes the whole Settings screen down on open.
         root = view
@@ -103,24 +98,18 @@ class SettingsFragment : Fragment() {
         checkUpdateButton = view.findViewById(R.id.button_check_update)
         gatewayBinaryStatus = view.findViewById(R.id.gateway_binary_status)
         updateGatewayButton = view.findViewById(R.id.button_update_gateway)
-        bindHostStatus = view.findViewById(R.id.bind_host_status)
-        startOnOpenSwitch = view.findViewById(R.id.switch_start_on_open)
-        startOnBootSwitch = view.findViewById(R.id.switch_start_on_boot)
-        permissionFlow = PermissionFlow(requireContext())
-        batteryExemptStatus = view.findViewById(R.id.battery_exempt_status)
-        batteryExemptButton = view.findViewById(R.id.button_battery_exempt)
         currentPasswordInput = view.findViewById(R.id.input_current_password)
         newPasswordInput = view.findViewById(R.id.input_new_password)
         confirmPasswordInput = view.findViewById(R.id.input_confirm_password)
         passwordStatus = view.findViewById(R.id.password_status)
         passwordStore = DashboardPasswordStore(requireContext())
-        autoLoginCheckbox = view.findViewById(R.id.checkbox_auto_login)
-        // The checkbox shows what is stored, not what the app will do: the
-        // toggle can be on while no credential has been typed yet, which is the
-        // state a fresh install is in. isChecked is the toggle; hasCredential is
-        // the thing it toggles.
-        autoLoginCheckbox.isChecked = passwordStore.autoLogin
-        autoLoginCheckbox.setOnCheckedChangeListener { _, checked ->
+        autoLoginSwitch = view.findViewById(R.id.switch_auto_login)
+        // The switch shows what is stored, not what the app will do: it can be
+        // on while no credential has been typed yet, which is the state a fresh
+        // install is in. isChecked is the toggle; hasCredential is the thing it
+        // toggles.
+        autoLoginSwitch.isChecked = passwordStore.autoLogin
+        autoLoginSwitch.setOnCheckedChangeListener { _, checked ->
             passwordStore.autoLogin = checked
         }
         // The dashboard's own Display preference, read and written through the
@@ -147,46 +136,62 @@ class SettingsFragment : Fragment() {
             ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1, channels),
         )
         channelInput.setText(updateConfig.channel, false)
+        // A channel pick has to be persisted the moment it is made. The two
+        // update buttons read the channel back out of `UpdateConfig`, so a
+        // choice that only lived in the dropdown text was a choice the checker
+        // never saw - picking "experimental" and tapping "check" still queried
+        // the stable feed, which is why switching channels appeared to do
+        // nothing. Saving on selection and on dismiss covers both the tap on a
+        // dropdown item and a typed value followed by pressing a button.
+        channelInput.setOnItemClickListener { _, _, _, _ -> persistChannel() }
+        channelInput.setOnDismissListener { persistChannel() }
 
         checkUpdateButton.setOnClickListener { checkForUpdate() }
         updateGatewayButton.setOnClickListener { checkGatewayBinaryUpdate() }
-        reflectBindHost()
-        // Each switch writes its own setting on the press and nothing else:
-        // the app-open one takes effect on the next open, and the boot one on
-        // the next boot, so there is no action to run here. The listener is
-        // set after isChecked so the initial render does not write back a
-        // value the operator never chose.
-        startOnOpenSwitch.isChecked = config.startOnAppOpen
-        startOnBootSwitch.isChecked = config.startOnBoot
-        startOnOpenSwitch.setOnCheckedChangeListener { _, checked ->
-            config.startOnAppOpen = checked
-        }
-        startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
-            config.startOnBoot = checked
-        }
-        batteryExemptButton.setOnClickListener { requestBatteryExemption() }
-        refreshBatteryExemption()
+        // Startup and battery exemption moved to Home: both are gateway
+        // lifecycle, not app preference. The operator who sets "start on boot"
+        // or grants a battery exemption is thinking about keeping the gateway
+        // up, which is Home's job to answer.
         view.findViewById<Button>(R.id.button_change_password).setOnClickListener { changePassword() }
+        view.findViewById<Button>(R.id.button_reset_password).setOnClickListener { resetPassword() }
 
         themeController = ThemeController(requireContext())
-        themeGroup = view.findViewById(R.id.theme_group)
-        when (themeController.mode) {
-            ThemeController.MODE_LIGHT -> themeGroup.check(R.id.theme_light)
-            ThemeController.MODE_DARK -> themeGroup.check(R.id.theme_dark)
-            else -> themeGroup.check(R.id.theme_system)
-        }
-        themeGroup.setOnCheckedChangeListener { _, checkedId ->
-            val mode = when (checkedId) {
-                R.id.theme_light -> ThemeController.MODE_LIGHT
-                R.id.theme_dark -> ThemeController.MODE_DARK
-                else -> ThemeController.MODE_SYSTEM
-            }
-            if (mode == themeController.mode) return@setOnCheckedChangeListener
+        themeInput = view.findViewById(R.id.input_theme)
+        // Theme is a dropdown over the same closed set the channel selector
+        // uses, rather than a stack of radio buttons. The labels are the
+        // display names; mapping back to the controller's mode goes through
+        // the same closed array so a label and a mode cannot drift apart.
+        val themeChoices = listOf(
+            ThemeController.MODE_SYSTEM to getString(R.string.theme_system),
+            ThemeController.MODE_LIGHT to getString(R.string.theme_light),
+            ThemeController.MODE_DARK to getString(R.string.theme_dark),
+        )
+        themeInput.setAdapter(
+            ArrayAdapter(
+                requireContext(),
+                android.R.layout.simple_list_item_1,
+                themeChoices.map { it.second },
+            ),
+        )
+        // Show the current mode's label before the first dropdown opens.
+        themeInput.setText(
+            themeChoices.firstOrNull { it.first == themeController.mode }?.second
+                ?: getString(R.string.theme_system),
+            false,
+        )
+        themeInput.setOnItemClickListener { _, _, position, _ ->
+            val (mode, label) = themeChoices[position]
+            if (mode == themeController.mode) return@setOnItemClickListener
             themeController.mode = mode
             // Applies the mode to this process, which recreates every resumed
             // activity — the only way a theme change reaches surfaces already
             // inflated with the old palette.
             themeController.apply()
+            // The activity recreation above restarts this fragment; the field
+            // text write is only reached when the mode did not actually
+            // change, in which case keep the field honest with the label the
+            // operator just picked.
+            themeInput.setText(label, false)
             view.findViewById<TextView>(R.id.theme_note).text = themeController.dashboardThemeNote()
         }
         attachDashboardSettings()
@@ -207,61 +212,16 @@ class SettingsFragment : Fragment() {
      * gateway's settings, not a separate feature: the operator scrolling for
      * the bind host should find the token savers in the same list.
      */
-    /**
-     * Asks the system to stop suspending the gateway when the screen is off.
-     *
-     * The dialog is the system's own and it names this app, so the operator
-     * grants something they can read rather than a setting the app toggles
-     * behind them. The app-details page is the fallback: several OEM builds
-     * ship without the dialog, and a tap that silently does nothing is worse
-     * than one that lands on the page where the same decision can be made.
-     *
-     * Nothing is retried after the dialog: the state is re-read on every
-     * resume, so the row shows the outcome without the app having to track
-     * whether the operator said yes.
-     */
-    private fun requestBatteryExemption() {
-        if (permissionFlow.isBatteryExempt()) {
-            Toast.makeText(requireContext(), R.string.battery_exempt_granted, Toast.LENGTH_SHORT).show()
-            return
-        }
-        runCatching { startActivity(permissionFlow.batteryExemptIntent()) }
-            .onFailure { openBatterySettings() }
-    }
-
-    /** The app-details Settings page, where the exemption can be granted or revoked. */
-    private fun openBatterySettings() {
-        runCatching { startActivity(permissionFlow.batterySettingsIntent()) }
-            .onFailure {
-                // Says what failed. The folder-picker message that used to sit
-                // here described an action this method does not perform.
-                Toast.makeText(requireContext(), R.string.battery_settings_unavailable, Toast.LENGTH_LONG).show()
-            }
-    }
-
-    /**
-     * Reports the current exemption state, which the system owns.
-     *
-     * Read live rather than cached: the operator can revoke it from Settings
-     * at any time, and a cached "exempt" would have this row promising the
-     * gateway survives while the platform is killing it.
-     */
-    private fun refreshBatteryExemption() {
-        val exempt = permissionFlow.isBatteryExempt()
-        batteryExemptStatus.text = getString(
-            if (exempt) R.string.battery_exempt_granted else R.string.battery_exempt_denied,
-        )
-        batteryExemptButton.setText(
-            if (exempt) R.string.battery_exempt_settings else R.string.battery_exempt_action,
-        )
-    }
-
     private fun attachDashboardSettings() {
         val host = root.findViewById<LinearLayout>(R.id.settings_container)
         dashboardSettings = DashboardSettingsSection(
             activity = requireContext(),
             scope = viewLifecycleOwner.lifecycleScope,
             store = DashboardSettingsStore(ApiClient(requireContext())),
+            // The security toggles draw into the password card at the top of
+            // the screen, where they are the first thing an operator reads,
+            // rather than at the tail of this form.
+            securityHost = root.findViewById(R.id.dashboard_security_container),
         )
         host.addView(dashboardSettings.view)
         dashboardSettings.start()
@@ -269,12 +229,6 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        // The battery exemption is granted in a system dialog that takes the
-        // operator out of this screen, so the state it changed is only
-        // observable on the way back. Reading it here rather than caching it
-        // is what keeps the row honest after the operator revokes it from
-        // Settings without opening the app.
-        if (::permissionFlow.isInitialized) refreshBatteryExemption()
         // The dashboard's Display preference is the dashboard's own: the
         // operator may have flipped it there while this screen was
         // backgrounded, and a switch that still showed the app's last write
@@ -303,9 +257,43 @@ class SettingsFragment : Fragment() {
         }
     }
 
-    private fun save() {
-        updateConfig.channel = channelInput.text.toString().trim()
-        Toast.makeText(requireContext(), R.string.settings_saved, Toast.LENGTH_SHORT).show()
+    /** The dashboard's own settings section, added below the gateway's. */
+    internal lateinit var dashboardSettings: DashboardSettingsSection
+        private set
+
+    /**
+     * Persists the channel dropdown's current text.
+     *
+     * Replaces the dead `save()` that nothing called: the channel is now
+     * written the moment the operator picks one (see the listeners on
+     * `channelInput`), so the update checkers read the channel the operator
+     * actually chose.
+     *
+     * Only a value that names a real channel is stored. The dropdown is a
+     * `AutoCompleteTextView`, so it accepts free text, and an arbitrary string
+     * would make [UpdateConfig.accepts] fall back to its conservative
+     * "stable" answer - silently hiding experimental builds from someone who
+     * asked for them. An unrecognised entry keeps the stored channel instead
+     * of corrupting it.
+     */
+    private fun persistChannel() {
+        val entered = channelInput.text.toString().trim()
+        val channel = when (entered) {
+            UpdateConfig.CHANNEL_STABLE, UpdateConfig.CHANNEL_EXPERIMENTAL -> entered
+            // Empty or unrecognised: leave the stored value alone rather than
+            // writing a blank over it. Reading the stored channel back into the
+            // field restores what the dropdown last showed.
+            else -> return restoreChannel()
+        }
+        if (channel != updateConfig.channel) {
+            updateConfig.channel = channel
+            Toast.makeText(requireContext(), R.string.settings_saved, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Puts the stored channel back in the field after a rejected edit. */
+    private fun restoreChannel() {
+        channelInput.setText(updateConfig.channel, false)
     }
     /**
      * Reveals the save bar only while there is something unsaved.
@@ -360,75 +348,6 @@ class SettingsFragment : Fragment() {
                     offerUpdate(result)
             }
         }
-    }
-
-    /**
-     * Shows which bind address is in force, and the address other devices can
-     * use when it is the shared one.
-     *
-     * The address shown is the device's own Wi-Fi address rather than a
-     * placeholder: an operator who is told to "open http://0.0.0.0:20130" has
-     * been told nothing, and the one thing they need to paste into another
-     * device is the real host.
-     */
-    private fun reflectBindHost() {
-        applyBindHost()
-        val config = GatewayConfig(requireContext())
-        val ip = lanAddress()
-        bindHostStatus.text = if (ip != null) {
-            getString(R.string.bind_host_lan_url, "http://$ip:${config.portOrDefault()}/")
-        } else {
-            getString(R.string.bind_host_lan_warning)
-        }
-    }
-
-    /**
-     * Persists the chosen bind address and restarts the gateway so it takes
-     * effect.
-     *
-     * The restart is not optional: the listen socket was bound with the old
-     * address, and nothing short of a new start makes the gateway answer on the
-     * new one. A gateway that is not running is left alone, because starting
-     * one here would be a side effect the operator did not ask for.
-     */
-    private fun applyBindHost() {
-        // Nothing to choose: the gateway binds every interface. The old radio
-        // group's listener is gone, so the only caller left is the migration an
-        // older install runs the first time it opens Settings - the stored
-        // choice is upgraded to the only value the app now has, and the
-        // gateway is restarted once so the live socket follows it.
-        val config = GatewayConfig(requireContext())
-        if (config.host == "0.0.0.0") return
-        config.host = "0.0.0.0"
-        reflectBindHost()
-        if (GatewayService.isRunning()) {
-            GatewayService.restart(requireContext())
-        }
-    }
-
-    /**
-     * This device's address on the Wi-Fi network, or null when there is none.
-     *
-     * The IPv4 one is preferred over IPv6 because a link-local `fe80::` address
-     * needs a scope id to be usable, and an operator pasting it into another
-     * device's browser gets a failure with nothing to indicate why.
-     */
-    private fun lanAddress(): String? {
-        try {
-            val interfaces = java.util.Collections.list(
-                java.net.NetworkInterface.getNetworkInterfaces(),
-            )
-            for (iface in interfaces) {
-                if (!iface.isUp || iface.isLoopback) continue
-                for (addr in java.util.Collections.list(iface.inetAddresses)) {
-                    if (addr is java.net.Inet4Address && !addr.isLoopbackAddress()) {
-                        return addr.hostAddress
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return null
     }
 
     /**

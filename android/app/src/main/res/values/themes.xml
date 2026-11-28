@@ -345,31 +345,9 @@
         <item name="android:focusable">true</item>
     </style>
     <!--
-      Terracotta Operator button styles, from the design system's Components
-      section. Height 56dp, radius 10dp. The filled primary carries the
-      terracotta fill and a white bold label for the single high-stakes
-      state action (Start/Stop gateway); the outlined secondary carries a 1.5dp
-      border and a transparent background for frequent non-destructive tasks
-      (Restart).
-    -->
-    <style name="Widget.App.Button.Primary" parent="Widget.Material3.Button">
-        <item name="android:background">@drawable/bg_button_primary</item>
-        <item name="android:textColor">#FFFFFF</item>
-        <item name="android:textSize">16sp</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:letterSpacing">0.01</item>
-        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
-        <item name="android:minHeight">56dp</item>
-        <item name="android:paddingHorizontal">20dp</item>
-        <item name="cornerRadius">10dp</item>
-        <item name="android:stateListAnimator">@null</item>
-    </style>
-    <!--
-      The same button scaled down for a phone: 48dp tall instead of 56dp,
-      14sp text instead of 16sp. Used where the action is present but not the
-      screen's primary verb - the Home gateway controls, whose real work
-      happens in the instance list. Keeps the terracotta fill and the 10dp
-      radius so it still reads as the same design system.
+      The compact form of the button: 48dp tall, 14sp text. Used where the
+      action is present but not the screen's primary verb - the Home gateway
+      controls, whose real work happens in the instance list.
       48dp is the floor, not a compromise: it is the touch target a thumb
       needs, and a 36dp button beside a 48dp one is a mis-tap that lands on
       the card below. `HomeLayoutTest` asserts the height, so shaving it
@@ -379,19 +357,20 @@
         <item name="android:background">@drawable/bg_button_primary</item>
         <item name="android:textColor">#FFFFFF</item>
         <!--
-          The icon has to follow the label's colour. A `drawableStart` on a
-          filled button renders in the drawable's own fill - which these icons
-          do not have, so Android draws them in the theme's `colorControlNormal`,
-          dark grey, on a terracotta fill. Tinting it to the same white the
-          label wears is what makes the button read as one object.
+          The leading icon has to follow the label's colour so the button
+          reads as one object rather than a label pasted over an icon.
         -->
         <item name="android:drawableTint">#FFFFFF</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
         <item name="android:minHeight">48dp</item>
-        <item name="android:paddingHorizontal">12dp</item>
-        <item name="cornerRadius">10dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <!--
+          Fully rounded, the Create-key button's shape. Half the 48dp height
+          reads as a pill, matching the Secondary action set.
+        -->
+        <item name="cornerRadius">24dp</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
     <!--
@@ -401,8 +380,63 @@
       terracotta Run next to it.
     -->
     <style name="Widget.App.Button.Compact.Stop" parent="Widget.App.Button.Compact">
-        <item name="android:background">@drawable/bg_button_stop</item>
-        <item name="android:drawableTint">#FFFFFF</item>
+        <!--
+          Inherits the pill shape from [Widget.App.Button.Compact]; only the
+          fill changes, to the theme's error colour, so the one action that
+          takes the gateway offline is never confused with the terracotta Run
+          beside it. No `android:background` — a shape drawable there would
+          pin its own corners and defeat the inherited pill, the same trap
+          that kept Run/Restart/Set rectangular.
+        -->
+        <item name="backgroundTint">@color/button_stop</item>
+    </style>
+    <!--
+      The compact outlined form of [Widget.App.Button.Secondary], for the
+      frequent non-destructive verbs that share a card with a primary action
+      (Stop tunnel, Stop Tailscale, Repair origin, Import, Export). Carries the
+      1.5dp border and the terracotta label so it reads as the same object as
+      the filled Compact beside it, and the same 48dp touch target. The tint
+      and colour-button clears match the parent style for the same reason: a
+      plain `<Button>` otherwise tints its background with `colorPrimary` and
+      renders as a solid block rather than an outline.
+    -->
+    <style name="Widget.App.Button.Compact.Secondary" parent="Widget.Material3.Button">
+        <!--
+          The frequent non-destructive verb, in the tonal-accent form the
+          Create-key button always wore: a soft terracotta fill, a fully
+          rounded pill, a slot for a leading icon, and a terracotta label.
+          This replaces the earlier outlined version - the operator asked for
+          the tonal look to be the standard, and it still separates cleanly
+          from the filled primary verb (a filled terracotta block with a white
+          label) by weight rather than by a border.
+        -->
+        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
+        <item name="colorButtonNormal">?attr/colorPrimaryContainer</item>
+        <!--
+          Both the label and the leading icon read from the theme's
+          on-container colour, so one attribute keeps them the same colour on
+          every button and both stay theme-aware. Measured: light #3C0800 on
+          #FFDBD2 is 13.30:1, night #FFDBD2 on #A53B1F is 5.03:1 - both clear
+          the 4.5:1 floor for a 14sp bold label (WCAG 2.2 SC 1.4.3). The
+          earlier outlined style's literal #E56A4A label measured 3.23:1 on a
+          white card and failed it; this pair passes on both sides.
+        -->
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <!--
+          Fully rounded, the Create-key button's shape: `cornerRadius` at the
+          style level is what the Material button applies over its own default
+          20dp pill, and a value at half the 48dp height reads as the same
+          pill either way. Kept explicit so the pill is a decision, not an
+          inheritance.
+        -->
+        <item name="cornerRadius">24dp</item>
+        <item name="android:stateListAnimator">@null</item>
     </style>
     <style name="Widget.App.Button.Secondary" parent="Widget.Material3.Button">
         <!--
@@ -415,27 +449,36 @@
           it to a transparent tint lets the drawable's own stroke and fill
           reach the screen.
         -->
-        <item name="backgroundTint">@android:color/transparent</item>
+        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
         <!--
-          `colorButtonNormal` too. The layout uses a plain `<Button>`, which
-          androidx inflates as `AppCompatButton`, and that widget tints its
-          background with the theme's `colorButtonNormal` - which this theme
-          leaves unset, so it inherits Material's own default of `colorPrimary`,
-          the terracotta. Clearing both attributes is what lets the outlined
-          drawable's own stroke and transparent fill reach the screen; setting
-          only `backgroundTint` left the widget's own tint in place and the
-          button still drew as a solid terracotta block.
+          `colorButtonNormal` too. A plain `<Button>` (AppCompatButton) tints
+          its background with the theme's `colorButtonNormal` - which this
+          theme leaves unset, so it inherits Material's own `colorPrimary`. Pin
+          both to the tonal container so the soft-accent fill reaches the
+          screen on every widget and stays theme-aware.
         -->
-        <item name="colorButtonNormal">@android:color/transparent</item>
-        <item name="android:background">@drawable/bg_button_secondary</item>
-        <item name="android:textColor">#E56A4A</item>
+        <item name="colorButtonNormal">?attr/colorPrimaryContainer</item>
+        <item name="android:background">@drawable/bg_button_tonal</item>
+        <!--
+          `?attr/colorOnPrimaryContainer`, not a literal: the tonal pair is
+          theme-aware and clears 4.5:1 on both sides - light #3C0800 on
+          #FFDBD2 is 13.30:1, night #FFDBD2 on #A53B1F is 5.03:1. The earlier
+          outlined style's `#E56A4A` label measured 3.23:1 on white and failed
+          SC 1.4.3 for this 16sp bold label.
+        -->
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="android:drawableTint">?attr/colorOnPrimaryContainer</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.01</item>
         <item name="android:fontFamily">@font/plus_jakarta_sans_regular</item>
         <item name="android:minHeight">56dp</item>
         <item name="android:paddingHorizontal">20dp</item>
-        <item name="cornerRadius">10dp</item>
+        <!--
+          Fully rounded, matching the compact secondary and the Create-key
+          button's original shape. Half the 56dp height reads as the same pill.
+        -->
+        <item name="cornerRadius">28dp</item>
         <item name="android:stateListAnimator">@null</item>
     </style>
     <!-- Cards: 14dp radius, the design system's `rounded-lg`. -->

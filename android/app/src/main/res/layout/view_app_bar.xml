@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!--
   The app bar shared by the native screens, matching the dashboard's top bar.
   Left: hamburger + brand tile + title + subtitle (page description).
-  Right: search button + account menu button.
+  Right: account menu button.
   The status pill and avatar from the earlier iteration are removed — the
   design system's top bar has no state indicator and the account menu is the
   rightmost element.
@@ -74,19 +74,6 @@
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp" />
     </LinearLayout>
-
-    <!-- Search button. -->
-    <ImageView
-        android:id="@+id/app_bar_search"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true"
-        android:contentDescription="@string/action_search"
-        android:focusable="true"
-        android:padding="10dp"
-        android:src="@drawable/ic_search"
-        app:tint="?attr/colorOnSurfaceVariant" />
 
     <!-- Account menu button. -->
     <ImageView

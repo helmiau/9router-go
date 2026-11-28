@@ -244,14 +244,14 @@
             android:textColor="?android:attr/textColorSecondary" />
         <Button
             android:id="@+id/button_cf_toggle"
-            style="?attr/materialButtonStyle"
+            style="@style/Widget.App.Button.Compact.Secondary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="@string/tunnel_enable" />
         <Button
             android:id="@+id/button_tunnel_repair"
-            style="?attr/borderlessButtonStyle"
+            style="@style/Widget.App.Button.Compact.Secondary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/tunnel_repair"
@@ -269,16 +269,17 @@
             android:orientation="horizontal">
             <Button
                 android:id="@+id/button_tunnel_export"
-                style="?attr/borderlessButtonStyle"
+                style="@style/Widget.App.Button.Compact.Secondary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/tunnel_export" />
             <Button
                 android:id="@+id/button_tunnel_import"
-                style="?attr/borderlessButtonStyle"
+                style="@style/Widget.App.Button.Compact.Secondary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:text="@string/tunnel_import" />
         </LinearLayout>
@@ -415,7 +416,7 @@
 
             <Button
                 android:id="@+id/button_ts_enable"
-                style="@style/Widget.App.Button.Primary"
+                style="@style/Widget.App.Button.Compact"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -423,7 +424,7 @@
 
             <Button
                 android:id="@+id/button_ts_disable"
-                style="?attr/borderlessButtonStyle"
+                style="@style/Widget.App.Button.Compact.Secondary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"

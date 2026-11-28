@@ -46,7 +46,6 @@ class AppHostActivity : AppCompatActivity() {
     private lateinit var appBar: View
     private lateinit var appBarMenu: ImageView
     private lateinit var appBarSubtitle: TextView
-    private lateinit var appBarSearch: ImageView
     private lateinit var appBarAccount: ImageView
 
     // The drawer footer's Dashboard row. Kept as fields because the active
@@ -75,20 +74,10 @@ class AppHostActivity : AppCompatActivity() {
         appBar = findViewById(R.id.app_bar)
         appBarMenu = findViewById(R.id.app_bar_menu)
         appBarSubtitle = findViewById(R.id.app_bar_subtitle)
-        appBarSearch = findViewById(R.id.app_bar_search)
         appBarAccount = findViewById(R.id.app_bar_account)
 
         appBarMenu.setOnClickListener { drawer.openDrawer(GravityCompat.START) }
         appBarAccount.setOnClickListener { anchor -> showAccountMenu(anchor) }
-
-        appBarSearch.setOnClickListener { anchor ->
-            // The dashboard pages carry their own search and page actions
-            // inside the WebView's toolbar, so the native app bar's search
-            // button opens the drawer for every screen — the same gesture it
-            // has always had, not a per-page menu this app would then have to
-            // keep in step with the web page.
-            drawer.openDrawer(GravityCompat.START)
-        }
 
         navigation.setNavigationItemSelectedListener { item ->
             val screen = when (item.itemId) {

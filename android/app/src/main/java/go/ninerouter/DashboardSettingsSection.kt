@@ -2,13 +2,11 @@ package go.ninerouter.app
 
 import android.content.Context
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.ArrayAdapter
-import android.widget.AutoCompleteTextView
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.Space
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +33,18 @@ class DashboardSettingsSection(
     private val activity: Context,
     private val scope: CoroutineScope,
     private val store: DashboardSettingsStore,
+    /**
+     * Where the security rows go.
+     *
+     * A slot at the top of the Settings screen, inside the password card,
+     * rather than at the end of this form. Security is what the operator
+     * reaches for first; the tail of a 60-row form is where a require-login
+     * switch goes to be forgotten. The rows still write through the same
+     * [editors]/[initials] delta and the same save bar, so there is exactly
+     * one way a change reaches the gateway and one bar that says a change is
+     * pending — only the drawing surface moves.
+     */
+    private val securityHost: LinearLayout?,
 ) {
     private val container = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -93,6 +103,20 @@ class DashboardSettingsSection(
     /** Re-reads from the gateway, discarding unsaved edits. */
     fun reload() {
         start()
+    }
+
+    /**
+     * Builds the form from a known baseline, synchronously.
+     *
+     * Test-only: [start] loads over IO inside a coroutine, so a Robolectric test
+     * cannot observe the rows without either a looper pump or this. The save bar
+     * under test is a pure function of the delta, so running the build once with
+     * a baseline the test chose exercises the same code the operator's load hits
+     * without the round trip.
+     */
+    internal fun showForTest(baseline: DashboardSettings) {
+        settings = baseline
+        build()
     }
 
     /**
@@ -223,28 +247,38 @@ class DashboardSettingsSection(
         editor: Editor
     ): View {
         val box = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = cardParams()
             setPadding(16.dp, 14.dp, 16.dp, 14.dp)
         }
+        // Title and subtitle stack in the left column; the toggle sits level
+        // with them in the right column, so the row reads title/subtitle on one
+        // side and its control beside it rather than a control stacked below.
+        val textColumn = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { weight = 1f }
+        }
+        box.addView(textColumn)
         val titleView = TextView(activity).apply {
             text = title
             textSize = 14f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(attrColor(android.R.attr.textColorPrimary))
         }
-        box.addView(titleView)
-        val descriptionView = if (description != null) {
-            TextView(activity).apply {
+        textColumn.addView(titleView)
+        if (description != null) {
+            textColumn.addView(TextView(activity).apply {
                 text = description
                 textSize = 11f
                 setTextColor(attrColor(android.R.attr.textColorSecondary))
-            }
-        } else {
-            null
+            })
         }
-        descriptionView?.let { box.addView(it) }
-        box.addView(Space(activity).apply { minimumHeight = 8.dp })
+        // The toggle is the row's own control, placed beside the text. No
+        // spacer between: the row is one compact line, not a stacked form.
         box.addView(editor.view())
         editors[key] = editor
         // Snapshot of what the row was showing, taken once: the save bar
@@ -279,62 +313,48 @@ class DashboardSettingsSection(
         cb.isChecked = initial == true
         cb.setOnCheckedChangeListener { _, checked -> onChange(checked) }
         return object : Editor {
-            override fun read() = cb.isChecked
-            override fun view() = cb
+            override fun read() = sw.isChecked
+            override fun view() = sw
             override val onChange: (() -> Unit)? get() = { refreshSaveBar() }
         }
     }
 
-    /** A dropdown over a closed set, matching the dashboard's own options. */
-    private fun choice(
-        key: String,
-        initial: String?,
-        options: List<String>
-    ): Editor {
-        val ac = AutoCompleteTextView(activity).apply {
-            setAdapter(ArrayAdapter(activity, android.R.layout.simple_list_item_1, options))
-            setText(initial ?: options.firstOrNull() ?: "", false)
-            inputType = InputType.TYPE_NULL
-            setOnClickListener { showDropDown() }
-            setTextColor(attrColor(android.R.attr.textColorPrimary))
-        }
-        return object : Editor {
-            override fun read(): Any? = ac.text.toString().ifEmpty { null }
-            override fun view() = ac
             // The dropdown's item click is the change: the field is not
             // editable, so there is no keystroke to listen for.
             override val onChange: (() -> Unit)? get() = {
                 ac.setOnItemClickListener { _, _, _, _ -> refreshSaveBar() }
                 refreshSaveBar()
             }
-        }
-    }
-
     // --- Build ----------------------------------------------------------
     private fun build() {
         container.removeAllViews()
+        securityTarget().removeAllViews()
         editors.clear()
         initials.clear()
         // The status line is re-attached with the rows: it is the one element
         // that belongs to the form as a whole rather than to any category, and
         // it has to sit above the first category so a load failure is the first
-        // thing read rather than something below the fold.
-        container.addView(statusView)
+        // thing read rather than something below the fold. Drawn into the
+        // security slot, which is where the only rows this form carries live.
+        securityTarget().addView(statusView)
 
         // --- Security ----------------------------------------------------
-        category(activity.getString(R.string.ds_cat_security), activity.getString(R.string.ds_cat_security_sub))
-        container.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
+        // The only rows this form carries. Drawn into [securityHost] at the top
+        // of the Settings screen, but edited and saved exactly like the rest of
+        // the form: same [editors] map, same [initials] snapshot, same bar.
+        val target = securityTarget()
+        target.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
             activity.getString(R.string.ds_hint_require_login),
             checkbox(settings.requireLogin) { }))
-        container.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
+        target.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
             activity.getString(R.string.ds_hint_require_api_key),
             checkbox(settings.requireApiKey) { }))
-        container.addView(row("authMode", activity.getString(R.string.ds_auth_mode), null,
-            choice("authMode", settings.authMode, listOf("password", "none", "oidc", "saml"))))
 
         buildSaveBar()
     }
 
+    /** Where the security rows draw. Falls back to the form's own container. */
+    private fun securityTarget(): LinearLayout = securityHost ?: container
 
     /**
      * The Save/Discard bar, shown only when something differs from the gateway.
