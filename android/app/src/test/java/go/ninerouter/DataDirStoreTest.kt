@@ -122,4 +122,67 @@ class DataDirStoreTest {
         assertTrue(store.entries().isEmpty())
         assertEquals(null, store.active())
     }
+
+    @Test
+    fun `a duplicate label is suffixed so the rows can be told apart`() {
+        val store = store()
+        store.add(label = "Documents", path = "/tmp/documents-a", isContentUri = false)
+
+        val second = store.add(label = "Documents", path = "/tmp/documents-b", isContentUri = false)
+
+        // [DataDirEntry.displayLabel] reads the stored label first, so two rows
+        // labelled "Documents" are indistinguishable in a long list even though
+        // they point at different directories.
+        assertEquals("Documents #2", second.label)
+    }
+
+    @Test
+    fun `a third duplicate takes the next free suffix`() {
+        val store = store()
+        store.add(label = "Documents", path = "/tmp/a", isContentUri = false)
+        store.add(label = "Documents", path = "/tmp/b", isContentUri = false)
+
+        val third = store.add(label = "Documents", path = "/tmp/c", isContentUri = false)
+
+        assertEquals("Documents #3", third.label)
+    }
+
+    @Test
+    fun `a freed label is reused rather than holding a permanent gap`() {
+        val store = store()
+        val first = store.add(label = "Documents", path = "/tmp/a", isContentUri = false)
+        store.add(label = "Documents", path = "/tmp/b", isContentUri = false)
+        store.remove(first.id)
+
+        // The numbering is a label, not identity: what a click resolves through is
+        // the entry's stored id. Holding the freed name back would leave permanent
+        // gaps in a list nobody asked to memorise.
+        val third = store.add(label = "Documents", path = "/tmp/c", isContentUri = false)
+
+        assertEquals("Documents", third.label)
+        // And the rows are still distinct, which is the property that matters.
+        assertEquals(2, store.entries().size)
+        assertTrue("expected two different labels", store.entries().map { it.label }.toSet().size == 2)
+    }
+
+    @Test
+    fun `distinct labels are left alone`() {
+        val store = store()
+        val only = store.add(label = "Downloads", path = "/tmp/downloads", isContentUri = false)
+
+        assertEquals("Downloads", only.label)
+    }
+
+    @Test
+    fun `a suffix does not hide a duplicate path`() {
+        val store = store()
+        store.add(label = "Documents", path = "/tmp/same", isContentUri = false)
+
+        // Same path, same label: still one entry. The suffix is for distinct
+        // folders that share a name, not a second row for one directory.
+        val again = store.add(label = "Documents", path = "/tmp/same", isContentUri = false)
+
+        assertEquals(1, store.entries().size)
+        assertEquals("Documents", again.label)
+    }
 }

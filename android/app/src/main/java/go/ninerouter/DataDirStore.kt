@@ -117,6 +117,15 @@ class DataDirStore(context: Context) {
             return existing.copy(active = true)
         }
 
+        // A duplicate label is suffixed, not rejected. Two entries with the same
+        // name are legal - the same folder name on two volumes, or the same
+        // app-storage label reached twice through different paths - and the list
+        // shows labels, so identical rows cannot be told apart when there are
+        // twenty of them. The suffix makes them distinct on screen while the
+        // stored label keeps the name the operator recognises.
+        val entriesNow = entries()
+        val distinctLabel = nextFreeLabel(entriesNow, label)
+
         // A new entry becomes the active one: an operator who just picked a
         // folder means to use it. Exactly one active is maintained here so a
         // later read cannot find two and have to guess.
@@ -125,13 +134,33 @@ class DataDirStore(context: Context) {
             // millisecond would otherwise collide, and every entry that resolves
             // by name would then have to share one directory.
             id = java.util.UUID.randomUUID().toString(),
-            label = label,
+            label = distinctLabel,
             path = path,
             isContentUri = isContentUri,
             active = true,
         )
-        write(entries().map { it.copy(active = false) } + entry)
+        write(entriesNow.map { it.copy(active = false) } + entry)
         return entry
+    }
+
+    /**
+     * The first `label`, `label #2`, `label #3`… that no existing entry uses.
+     *
+     * The suffix is what keeps a long list readable: [DataDirEntry.displayLabel]
+     * reads the stored label first, so two rows labelled "Documents" are
+     * indistinguishable even though they point at different directories.
+     *
+     * The number is not durable identity - it is a label like any other, so when
+     * an entry is removed the name it held becomes available and the next arrival
+     * takes it. That is deliberate: holding suffixes back would leave permanent
+     * gaps in the list for a numbering nobody asked to remember, and the entry's
+     * stored id, not its label, is what a click actually resolves through.
+     */
+    private fun nextFreeLabel(existing: List<DataDirEntry>, label: String): String {
+        if (existing.none { it.label == label }) return label
+        var n = 2
+        while (existing.any { it.label == "$label #$n" }) n++
+        return "$label #$n"
     }
 
     /**

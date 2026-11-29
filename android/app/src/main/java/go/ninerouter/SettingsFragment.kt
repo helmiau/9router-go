@@ -24,6 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -51,6 +52,15 @@ import java.io.File
 class SettingsFragment : Fragment() {
     private companion object {
         const val LOG_TAG = "Settings"
+
+        /**
+         * How long to wait for the gateway's port to stop answering, and how
+         * often to ask. The stop path drains on a bounded budget, so twenty
+         * half-second probes give the drain time to finish without ever
+         * blocking the dialog for longer than that budget.
+         */
+        const val DRAIN_ATTEMPTS = 20
+        const val DRAIN_POLL_MS = 500L
     }
     /**
      * The inflated layout, held as a field rather than read through the
@@ -69,6 +79,15 @@ class SettingsFragment : Fragment() {
     private lateinit var restoreDbButton: Button
     private lateinit var dataDirStatus: TextView
     private lateinit var dataDirStore: DataDirStore
+
+    /**
+     * The entry that "export, then remove" is waiting on.
+     *
+     * The picker answers asynchronously, so the row has to survive the trip out
+     * to the system picker and back. Held only until the export resolves, and
+     * cleared either way so a later export is not followed by a stale removal.
+     */
+    private var pendingExportRemove: DataDirEntry? = null
 
     /**
      * The folder picker for the database location.
@@ -744,13 +763,19 @@ class SettingsFragment : Fragment() {
     }
 
     /**
-     * Draws one row per saved database location, with the active one marked.
+     * Draws every saved location, with the active one promoted to the top.
      *
      * Rebuilt from the store on every call rather than updated in place, because
      * the list is the whole surface: an operator who just added a folder needs to
      * see it selected, and an operator who deleted one needs it gone. The rows
      * are also the only place a location can be switched, so each row's click
      * makes that location the gateway's default for the next start.
+     *
+     * Active first, then the rest in reverse stored order: the entry an operator
+     * just picked is the one they are looking for, and with twenty folders in the
+     * list it would otherwise be the last row on the screen. The active row goes
+     * top because "which one is the gateway using" is the first question this
+     * card gets asked.
      */
     private fun buildDataDirRows() {
         dataDirList.removeAllViews()
@@ -759,13 +784,18 @@ class SettingsFragment : Fragment() {
         // It is not a stored entry, so it carries no remove gesture - a row that
         // could be removed would leave the gateway with nowhere to write - but
         // it has to be selectable, or an operator who picked a folder once can
-        // never go back to the default: the row was only drawn when the list was
+        // never go back to one location: the row was only drawn when the list was
         // empty, which is exactly the case where it never needs to be tapped.
-        val defaultActive = entries.none { it.active }
         dataDirList.addView(
-            dataDirRow(null, requireContext().getString(R.string.data_dir_default), isActive = defaultActive),
+            dataDirRow(
+                null,
+                requireContext().getString(R.string.data_dir_default),
+                isActive = entries.none { it.active },
+            ),
         )
-        entries.forEach { entry ->
+        val active = entries.filter { it.active }
+        val rest = entries.filterNot { it.active }.asReversed()
+        (active + rest).forEach { entry ->
             dataDirList.addView(dataDirRow(entry, entry.displayLabel(), entry.active))
         }
     }
@@ -969,8 +999,36 @@ class SettingsFragment : Fragment() {
         label: String,
         onSuccess: () -> Unit,
     ) {
+        val context = requireContext()
         dataDirStatus.text = getString(R.string.data_dir_migrating, label)
         viewLifecycleOwner.lifecycleScope.launch {
+            // The gateway is stopped before anything is copied and started again
+            // after. Copying a live SQLite database is the one thing the migrator
+            // documents as forbidden: the `-wal` sidecar is part of the current
+            // state, so a copy taken while writes are in flight produces a file
+            // that opens but is corrupt. The caller used to run the copy against
+            // a running gateway, which is how a switch destroyed data instead of
+            // moving it.
+            val wasRunning = GatewayService.isRunning()
+            if (wasRunning) GatewayService.stop(context)
+            // Wait for the port to stop answering rather than trusting the stop
+            // call: `stop` only asks the child to drain, and a probe that runs
+            // while the listener is still up would report "migrated" over a
+            // database that is still open.
+            var drained = false
+            for (attempt in 1..DRAIN_ATTEMPTS) {
+                if (!GatewayProbe.answers(context)) { drained = true; break }
+                delay(DRAIN_POLL_MS)
+            }
+            if (!drained) {
+                // Do not copy anything. An un-drained gateway means the source
+                // is still open, and a copy now is the corruption this whole
+                // path exists to prevent.
+                dataDirStatus.text = getString(R.string.data_dir_migrate_failed, "gateway still running")
+                if (wasRunning) GatewayService.start(context)
+                return@launch
+            }
+
             val result = withContext(Dispatchers.IO) { DataDirMigrator.migrate(from, to) }
             when (result) {
                 DataDirMigrator.Result.Moved -> {
@@ -987,37 +1045,136 @@ class SettingsFragment : Fragment() {
                 }
             }
             buildDataDirRows()
+            // Started again last, so the child reads the directory the data just
+            // moved into. A restart through GatewayService.restart would read the
+            // stored entry this screen has already rewritten.
+            if (wasRunning) GatewayService.start(context)
         }
     }
 
     /**
-     * Asks before removing a saved location, then drops the entry.
+     * Asks what to do about a location before removing it.
      *
-     * Only the entry is removed - never the folder. Deleting a directory the
-     * operator picked, possibly one they chose themselves on an SD card, is not
-     * this screen's call, and an operator who wanted the folder kept and only
-     * wanted the row gone would have no way to undo a delete.
+     * Three answers, because there are three different things an operator means
+     * when they long-press a row: "stop showing me this", "merge it into what I
+     * am using now", and "save a copy before it goes". Only the first used to
+     * exist, and its dialog never said which location the active mark would move
+     * to - so removing the active row was a blind switch.
+     *
+     * The folder itself is never deleted: a location the operator picked is
+     * theirs, on storage this app does not own, and a row disappearing is
+     * undoable in a way an `rm -rf` of a folder they chose is not.
      */
     private fun confirmRemove(entry: DataDirEntry) {
         val context = requireContext()
-        val active = entry.active
+        val others = dataDirStore.entries().filterNot { it.id == entry.id }
+        // The row the active mark will fall to once this one is gone. Named in
+        // the dialog: an operator removing the active row is switching the
+        // gateway whether they meant to or not, and should not have to guess
+        // where it lands.
+        val nextActive = others.firstOrNull { it.active }
+            ?: others.firstOrNull()
+            ?.let { getString(R.string.data_dir_remove_next, it.displayLabel()) }
+        val options = mutableListOf<Int>()
+        // Merging is only meaningful when there is somewhere to merge into, and
+        // the entry is not the only one on the screen.
+        if (others.isNotEmpty() && entry.active == false) {
+            options += R.string.data_dir_merge_confirm
+        }
+        options += R.string.data_dir_remove_keep_confirm
+        if (DataDirBackup.suggestedName().isNotEmpty()) {
+            options += R.string.data_dir_export_then_remove
+        }
+        val labels = options.map { getString(it) }.toTypedArray()
+        val title = if (entry.active) {
+            getString(R.string.data_dir_remove_active, entry.displayLabel())
+        } else {
+            getString(R.string.data_dir_remove_inactive, entry.displayLabel())
+        }
+        val message = if (entry.active && nextActive != null) {
+            "$title\n\n$nextActive"
+        } else {
+            title
+        }
         MaterialAlertDialogBuilder(context)
             .setTitle(R.string.data_dir_remove_title)
-            .setMessage(
-                if (active) {
-                    getString(R.string.data_dir_remove_active, entry.displayLabel())
-                } else {
-                    getString(R.string.data_dir_remove_inactive, entry.displayLabel())
-                },
-            )
+            .setMessage(message)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.data_dir_remove_confirm) { _, _ ->
-                dataDirStore.remove(entry.id)
-                releaseUriGrant(entry)
-                buildDataDirRows()
-                dataDirStatus.text = getString(R.string.data_dir_removed, entry.displayLabel())
+            .setItems(labels) { _, which ->
+                when (options[which]) {
+                    R.string.data_dir_merge_confirm -> mergeIntoActive(entry)
+                    R.string.data_dir_export_then_remove -> exportThenRemove(entry)
+                    else -> removeEntryOnly(entry)
+                }
             }
             .show()
+    }
+
+    /** Drops the entry and its grant, leaving the folder and its data alone. */
+    private fun removeEntryOnly(entry: DataDirEntry) {
+        dataDirStore.remove(entry.id)
+        releaseUriGrant(entry)
+        buildDataDirRows()
+        dataDirStatus.text = getString(R.string.data_dir_removed, entry.displayLabel())
+    }
+
+    /**
+     * Merges this entry's data into the active location, then drops the entry.
+     *
+     * A merge rather than the copy-and-replace a switch performs: the operator's
+     * intent with a second folder is usually "that old data belongs with what I
+     * am using now", not "replace it". [DataDirMigrator] copies the whole
+     * installation over the active one, which is what a merge is, while the
+     * source dir is kept: the entry is gone but the folder the operator picked
+     * is not deleted.
+     */
+    private fun mergeIntoActive(entry: DataDirEntry) {
+        val context = requireContext()
+        val active = dataDirStore.active() ?: return removeEntryOnly(entry)
+        val from = entry.resolveDir(context) ?: return removeEntryOnly(entry)
+        val to = active.resolveDir(context) ?: return removeEntryOnly(entry)
+        if (!DataDirMigrator.wouldMove(context, from, to)) {
+            // Nothing to carry over. Saying so beats silently removing a row the
+            // operator expected to have merged.
+            removeEntryOnly(entry)
+            return
+        }
+        dataDirStatus.text = getString(R.string.data_dir_merging, entry.displayLabel())
+        viewLifecycleOwner.lifecycleScope.launch {
+            when (val result = withContext(Dispatchers.IO) { DataDirMigrator.migrate(from, to) }) {
+                DataDirMigrator.Result.Moved -> {
+                    removeEntryOnly(entry)
+                    dataDirStatus.text = getString(
+                        R.string.data_dir_merged,
+                        entry.displayLabel(),
+                        active.displayLabel(),
+                    )
+                }
+                DataDirMigrator.Result.NothingToMove -> {
+                    removeEntryOnly(entry)
+                    dataDirStatus.text = getString(R.string.data_dir_removed, entry.displayLabel())
+                }
+                is DataDirMigrator.Result.Failed -> {
+                    // The entry is kept: the merge did not happen, and removing
+                    // the row would lose the last pointer to that folder.
+                    dataDirStatus.text = getString(R.string.data_dir_merge_failed, result.reason)
+                }
+            }
+            buildDataDirRows()
+        }
+    }
+
+    /**
+     * Writes an archive before dropping the entry.
+     *
+     * The export runs through the system picker, so the operator chooses where
+     * the copy goes, and the row is removed only after the archive exists -
+     * which is the whole reason this option exists. A failed export leaves the
+     * entry alone.
+     */
+    private fun exportThenRemove(entry: DataDirEntry) {
+        pendingExportRemove = entry
+        backupExportLauncher.launch(DataDirBackup.suggestedName())
     }
 
     /**
@@ -1062,6 +1219,11 @@ class SettingsFragment : Fragment() {
                 is DataDirBackup.Result.Exported -> {
                     dataDirStatus.text = getString(R.string.data_dir_exported)
                     Toast.makeText(context, R.string.data_dir_exported, Toast.LENGTH_SHORT).show()
+                    // The row "export, then remove" was waiting on is dropped
+                    // here, not when the picker answered: the archive has to
+                    // exist first, because that is what the operator was paying
+                    // for with the wait.
+                    pendingExportRemove?.let { removeEntryOnly(it) }
                 }
                 // An else rather than naming Failed: the archive is either written
                 // whole or it is not, so "not written" is the whole failure case for
@@ -1069,6 +1231,7 @@ class SettingsFragment : Fragment() {
                 // here to stay correct.
                 else -> dataDirStatus.text = getString(R.string.data_dir_export_failed, "storage unavailable")
             }
+            pendingExportRemove = null
         }
     }
 

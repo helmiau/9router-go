@@ -879,5 +879,15 @@
     <string name="data_dir_remove_active">%1$s is the active location. Removing it switches to another saved location; the folder and its data stay where they are.</string>
     <string name="data_dir_remove_inactive">%1$s will be removed from the list. The folder and its data stay where they are.</string>
     <string name="data_dir_remove_confirm">Remove</string>
+    <!-- The three answers a long-press can get. Each names what happens to the
+         folder, because the operator's confusion is not "what is a location" but
+         "where did my data go". -->
+    <string name="data_dir_remove_keep_confirm">Remove from the list, keep the folder</string>
+    <string name="data_dir_merge_confirm">Merge into the active location, then remove</string>
+    <string name="data_dir_export_then_remove">Export a backup, then remove</string>
+    <string name="data_dir_remove_next">The gateway will switch to %1$s. Its data stays where it is.</string>
     <string name="data_dir_removed">Removed %1$s from the list</string>
+    <string name="data_dir_merging">Merging %1$s into the active location…</string>
+    <string name="data_dir_merged">%1$s merged into %2$s</string>
+    <string name="data_dir_merge_failed">Could not merge: %1$s. The entry was kept.</string>
 </resources>
