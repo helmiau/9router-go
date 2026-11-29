@@ -127,13 +127,16 @@ class HomeLayoutTest {
         check(runPosition < stopPosition) {
             "Run sits above the Stop it is paired with"
         }
-        // The bind card's own order: the heading and the summary the operator
-        // reads, then the two fields, then the row that answers them, then the
-        // Set button. The card is always open - there is no header row to tap.
+        // The bind card's own order: the heading and the port beside it, then the
+        // fields, then the row that answers them, then the Set button. The card
+        // is always open - there is no header row to tap.
         val bindCard = column.getChildAt(bind) as LinearLayout
         val bindOrder = (0 until bindCard.childCount).map { bindCard.getChildAt(it).id }
-        check(bindOrder.indexOf(R.id.bind_summary) < bindOrder.indexOf(R.id.bind_fields)) {
-            "the fields sit above the summary line"
+        check(bindOrder.indexOf(R.id.bind_port_pill) < bindOrder.indexOf(R.id.bind_fields)) {
+            "the fields sit below the heading row"
+        }
+        check(bindCard.findViewById<View>(R.id.bind_port_pill) != null) {
+            "the port pill is missing from the bind card"
         }
         val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
         // The free-text host is gone. Binding to the local network is the

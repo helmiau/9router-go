@@ -103,6 +103,20 @@ class DataDirStore(context: Context) {
         active()?.resolveDir(context) ?: fallbackDir(context.filesDir)
 
     fun add(label: String, path: String, isContentUri: Boolean): DataDirEntry {
+        // Picking a folder that is already listed returns the existing entry
+        // instead of adding a second row for it. Both rows resolve through
+        // [resolveDir] to the same directory, so the list would show two
+        // locations that are one database, and tapping either would move the
+        // same data - a screen that cannot tell the operator which is real.
+        // The returned entry is also made active: a re-pick is the operator
+        // saying "use this one", and returning the stored row with its old
+        // active flag would make tapping an already-listed folder do nothing
+        // at all - which is how it read when the row was de-selected before.
+        entries().firstOrNull { it.path == path }?.let { existing ->
+            if (!existing.active) setActive(existing.id)
+            return existing.copy(active = true)
+        }
+
         // A new entry becomes the active one: an operator who just picked a
         // folder means to use it. Exactly one active is maintained here so a
         // later read cannot find two and have to guess.
@@ -129,6 +143,20 @@ class DataDirStore(context: Context) {
      */
     fun setActive(id: String) {
         write(entries().map { if (it.id == id) it.copy(active = true) else it.copy(active = false) })
+    }
+
+    /**
+     * Clears the active mark on every entry, restoring the app-private default.
+     *
+     * [effectiveDir] falls back to the default folder when nothing is active,
+     * so this is how "use only the app's own storage" is expressed: the entries
+     * stay listed and can be switched back to, and no folder is deleted.
+     * Selecting the default used to be unreachable — [setActive] needs an id, and
+     * the default has no entry — which left an operator who wanted one location
+     * with no way to get back to it.
+     */
+    fun clearActive() {
+        write(entries().map { it.copy(active = false) })
     }
 
     fun remove(id: String) {

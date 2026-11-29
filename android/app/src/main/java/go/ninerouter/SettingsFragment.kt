@@ -23,7 +23,9 @@ import com.google.android.material.color.MaterialColors
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,6 +65,8 @@ class SettingsFragment : Fragment() {
 
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
+    private lateinit var backupDbButton: Button
+    private lateinit var restoreDbButton: Button
     private lateinit var dataDirStatus: TextView
     private lateinit var dataDirStore: DataDirStore
 
@@ -78,6 +82,28 @@ class SettingsFragment : Fragment() {
     private val dataDirPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             onDataDirPicked(uri)
+        }
+
+    /**
+     * Where an exported archive is written.
+     *
+     * Field-level, like [dataDirPicker]: a launcher registered inside
+     * `onCreateView` would be a lateinit property the click listener can reach
+     * before the assignment ran, and the export would throw on the first tap
+     * rather than on any real failure.
+     *
+     * A null uri is a cancelled picker, not an error: nothing is written and
+     * nothing is reported.
+     */
+    private val backupExportLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) exportDatabase(uri)
+        }
+
+    /** The archive an import reads. Any MIME type, because a picked file is not always named `.zip`. */
+    private val restorePickLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) confirmRestore(uri)
         }
 
     /**
@@ -188,6 +214,8 @@ class SettingsFragment : Fragment() {
         // kept, so a re-pick needs no second round trip.
         dataDirList = view.findViewById(R.id.data_dir_list)
         addDataDirButton = view.findViewById(R.id.button_add_data_dir)
+        backupDbButton = view.findViewById(R.id.button_backup_db)
+        restoreDbButton = view.findViewById(R.id.button_restore_db)
         dataDirStatus = view.findViewById(R.id.data_dir_status)
         dataDirStore = DataDirStore(requireContext())
         buildDataDirRows()
@@ -196,6 +224,13 @@ class SettingsFragment : Fragment() {
             // folder comes back from the picker.
             dataDirPicker.launch(null)
         }
+        // Export/Import, because the two operations highest on a first-time
+        // operator's mind - move the database somewhere else, keep a copy before
+        // something goes wrong - were the two this screen could not do. Both run
+        // through the system picker so the destination is the operator's
+        // choice, not a name this app invents.
+        backupDbButton.setOnClickListener { backupExportLauncher.launch(DataDirBackup.suggestedName()) }
+        restoreDbButton.setOnClickListener { restorePickLauncher.launch(arrayOf("*/*")) }
         // Startup and battery exemption moved to Home: both are gateway
         // lifecycle, not app preference. The operator who sets "start on boot"
         // or grants a battery exemption is thinking about keeping the gateway
@@ -720,19 +755,22 @@ class SettingsFragment : Fragment() {
     private fun buildDataDirRows() {
         dataDirList.removeAllViews()
         val entries = dataDirStore.entries()
-        if (entries.isEmpty()) {
-            // The app-private folder is the gateway's default, but it is not a
-            // stored entry: listing it would suggest it can be removed, and
-            // removing it would leave the gateway with nowhere to write.
-            dataDirList.addView(dataDirRow(null, requireContext().getString(R.string.data_dir_default)))
-        } else {
-            entries.forEach { entry ->
-                dataDirList.addView(dataDirRow(entry, entry.displayLabel()))
-            }
+        // The app-private folder is always listed, not only on a fresh install.
+        // It is not a stored entry, so it carries no remove gesture - a row that
+        // could be removed would leave the gateway with nowhere to write - but
+        // it has to be selectable, or an operator who picked a folder once can
+        // never go back to the default: the row was only drawn when the list was
+        // empty, which is exactly the case where it never needs to be tapped.
+        val defaultActive = entries.none { it.active }
+        dataDirList.addView(
+            dataDirRow(null, requireContext().getString(R.string.data_dir_default), isActive = defaultActive),
+        )
+        entries.forEach { entry ->
+            dataDirList.addView(dataDirRow(entry, entry.displayLabel(), entry.active))
         }
     }
 
-    private fun dataDirRow(entry: DataDirEntry?, label: String): View {
+    private fun dataDirRow(entry: DataDirEntry?, label: String, isActive: Boolean): View {
         val row = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -749,7 +787,7 @@ class SettingsFragment : Fragment() {
         }
         row.addView(textColumn)
 
-        val active = entry != null && entry.active
+        val active = isActive
         textColumn.addView(TextView(requireContext()).apply {
             text = if (active) "• $label" else label
             setTextColor(
@@ -769,16 +807,305 @@ class SettingsFragment : Fragment() {
                 setTypeface(android.graphics.Typeface.MONOSPACE)
             })
         }
-        // The active row is the one the gateway reads, so tapping it is a no-op
-        // rather than a confused switch. Others become the active one and the
-        // gateway picks the folder up on its next start.
+        // Tapping an inactive row switches to it - and that is a *move*, not a
+        // pointer change: the gateway's providers, API keys and usage history
+        // live in the folder's own SQLite file, so starting against the new
+        // folder empty would present an operator with a fresh dashboard and no
+        // way back. The confirmation therefore names what moves, and the
+        // install is copied before the active entry is rewritten.
         row.setOnClickListener {
-            if (entry == null) return@setOnClickListener
-            dataDirStore.setActive(entry.id)
-            buildDataDirRows()
-            dataDirStatus.text = getString(R.string.data_dir_switched, entry.displayLabel())
+            if (entry != null && entry.active) return@setOnClickListener
+            // The default row carries no entry, so it has nothing to switch to
+            // through the switch path: tapping it moves the active mark back to
+            // the app-private folder by switching to whichever saved entry is
+            // not active, and once that is done it becomes a no-op again.
+            if (entry == null) {
+                switchToDefault()
+                return@setOnClickListener
+            }
+            confirmSwitch(entry)
+        }
+        // Long-press removes the entry. Swipe-to-delete was the other option,
+        // but a row that also swallows taps is one where an accidental stroke
+        // looks identical to a deliberate tap; long-press plus a confirmation
+        // dialog makes the destructive gesture unmistakable.
+        row.setOnLongClickListener {
+            if (entry == null) return@setOnLongClickListener false
+            confirmRemove(entry)
+            true
         }
         return row
+    }
+
+    /**
+     * Returns the gateway to the app-private folder, carrying the data along.
+     *
+     * Two things were wrong here before. The default row was only drawn when the
+     * list was empty, so an operator who had picked a folder had no way to tap it
+     * at all; and the copy went straight into the default folder, which on a
+     * second visit already holds an older installation - one whose users, keys
+     * and usage history the operator has already seen and may still want.
+     *
+     * So the destination is a fresh subfolder when the default already holds
+     * data, and the data lands there. That keeps the older installation intact
+     * instead of overwriting it, and the gateway starts against the newest one.
+     */
+    private fun switchToDefault() {
+        // Reachable only while some saved entry holds the active mark; once the
+        // default is in use there is nothing to switch away from.
+        if (dataDirStore.entries().none { it.active }) return
+        val context = requireContext()
+        val from = dataDirStore.effectiveDir(context)
+        val appStorage = DataDirStore.fallbackDir(context.filesDir)
+        val to = if (DataDirMigrator.hasInstallation(appStorage)) {
+            // The same destination naming [DataDirBackup] uses for its staging,
+            // so the two features agree on what an "imported" folder looks like.
+            File(appStorage.parentFile, "${appStorage.name}.restored-${System.nanoTime()}")
+        } else {
+            appStorage
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.data_dir_switch_title)
+            .setMessage(
+                if (DataDirMigrator.wouldMove(context, from, to)) {
+                    getString(R.string.data_dir_switch_move, getString(R.string.data_dir_default))
+                } else {
+                    getString(R.string.data_dir_switch_empty, getString(R.string.data_dir_default))
+                },
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.data_dir_switch_confirm) { _, _ ->
+                runMigration(
+                    from = from,
+                    to = to,
+                    label = getString(R.string.data_dir_default),
+                    onSuccess = {
+                        // The gateway resolves a data directory from a stored
+                        // entry, so the folder the data landed in has to be one,
+                        // or the next start falls back to the (now stale)
+                        // app-storage default instead of reading what was just
+                        // moved. A plain filesystem path, so it needs no grant.
+                        dataDirStore.add(
+                            label = getString(R.string.data_dir_default),
+                            path = to.absolutePath,
+                            isContentUri = false,
+                        )
+                    },
+                )
+            }
+            .show()
+    }
+
+    /**
+     * Asks before switching the active location, then moves the installation.
+     *
+     * [DataDirMigrator.migrate] runs against the gateway's own directories and
+     * does its own file work, so it has to happen on a worker thread; nothing
+     * here checks whether the gateway is up first, because a switch is only
+     * reachable while this screen is showing and the restart that follows is
+     * what picks the new folder up.
+     */
+    private fun confirmSwitch(entry: DataDirEntry) {
+        val context = requireContext()
+        val from = dataDirStore.effectiveDir(context)
+        val to = entry.resolveDir(context)
+        val moves = to != null && DataDirMigrator.wouldMove(context, from, to)
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.data_dir_switch_title)
+            .setMessage(
+                if (moves) {
+                    getString(R.string.data_dir_switch_move, entry.displayLabel())
+                } else {
+                    getString(R.string.data_dir_switch_empty, entry.displayLabel())
+                },
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.data_dir_switch_confirm) { _, _ ->
+                switchLocation(entry, from, to)
+            }
+            .show()
+    }
+
+    private fun switchLocation(entry: DataDirEntry, from: File, to: File?) {
+        if (to == null) {
+            dataDirStatus.text = getString(R.string.data_dir_migrate_failed, "folder not reachable")
+            return
+        }
+        runMigration(
+            from = from,
+            to = to,
+            label = entry.displayLabel(),
+            onSuccess = { dataDirStore.setActive(entry.id) },
+        )
+    }
+
+    /**
+     * Copies the installation at [from] into [to] on a worker thread, then runs
+     * [onSuccess] only if the copy is whole.
+     *
+     * One path for every switch, so the invariant is written once: an entry is
+     * never marked active before the data it points at is there. Reversing that
+     * order would point the gateway at an empty folder and present the operator
+     * with a fresh dashboard while their data sat in the folder they left.
+     *
+     * The source is deleted after a successful copy, not before it, so a copy
+     * that fails halfway leaves the original in place to retry from.
+     */
+    private fun runMigration(
+        from: File,
+        to: File,
+        label: String,
+        onSuccess: () -> Unit,
+    ) {
+        dataDirStatus.text = getString(R.string.data_dir_migrating, label)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { DataDirMigrator.migrate(from, to) }
+            when (result) {
+                DataDirMigrator.Result.Moved -> {
+                    onSuccess()
+                    dataDirStatus.text = getString(R.string.data_dir_switched, label)
+                    runCatching { from.deleteRecursively() }
+                }
+                DataDirMigrator.Result.NothingToMove -> {
+                    onSuccess()
+                    dataDirStatus.text = getString(R.string.data_dir_switched, label)
+                }
+                is DataDirMigrator.Result.Failed -> {
+                    dataDirStatus.text = getString(R.string.data_dir_migrate_failed, result.reason)
+                }
+            }
+            buildDataDirRows()
+        }
+    }
+
+    /**
+     * Asks before removing a saved location, then drops the entry.
+     *
+     * Only the entry is removed - never the folder. Deleting a directory the
+     * operator picked, possibly one they chose themselves on an SD card, is not
+     * this screen's call, and an operator who wanted the folder kept and only
+     * wanted the row gone would have no way to undo a delete.
+     */
+    private fun confirmRemove(entry: DataDirEntry) {
+        val context = requireContext()
+        val active = entry.active
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.data_dir_remove_title)
+            .setMessage(
+                if (active) {
+                    getString(R.string.data_dir_remove_active, entry.displayLabel())
+                } else {
+                    getString(R.string.data_dir_remove_inactive, entry.displayLabel())
+                },
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.data_dir_remove_confirm) { _, _ ->
+                dataDirStore.remove(entry.id)
+                releaseUriGrant(entry)
+                buildDataDirRows()
+                dataDirStatus.text = getString(R.string.data_dir_removed, entry.displayLabel())
+            }
+            .show()
+    }
+
+    /**
+     * Drops the persisted SAF grant for a removed entry.
+     *
+     * Without this the grant outlives the row it belonged to: a folder an
+     * operator removed from this list keeps its read/write permission to the
+     * app for as long as the app is installed. Releasing is best-effort - a
+     * grant the system already dropped is not an error worth reporting.
+     */
+    private fun releaseUriGrant(entry: DataDirEntry) {
+        if (!entry.isContentUri) return
+        runCatching {
+            requireContext().contentResolver.releasePersistableUriPermission(
+                Uri.parse(entry.path),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+    }
+
+    /**
+     * Writes the active folder's database to [uri] on a worker thread.
+     *
+     * The stream is owned by the content resolver, not passed in open: closing
+     * a stream this method never opened would make the two halves disagree about
+     * who holds the handle, and a half-flushed archive is the one failure mode
+     * this cannot recover from silently.
+     */
+    private fun exportDatabase(uri: Uri) {
+        val context = requireContext()
+        val dbDir = dataDirStore.effectiveDir(context)
+        dataDirStatus.text = getString(R.string.data_dir_exporting)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        DataDirBackup.export(dbDir, out)
+                    } ?: DataDirBackup.Result.Failed("no output stream")
+                }.getOrElse { DataDirBackup.Result.Failed(it.message ?: it.javaClass.simpleName) }
+            }
+            when (result) {
+                is DataDirBackup.Result.Exported -> {
+                    dataDirStatus.text = getString(R.string.data_dir_exported)
+                    Toast.makeText(context, R.string.data_dir_exported, Toast.LENGTH_SHORT).show()
+                }
+                // An else rather than naming Failed: the archive is either written
+                // whole or it is not, so "not written" is the whole failure case for
+                // an export, and a new Result subtype should not require a change
+                // here to stay correct.
+                else -> dataDirStatus.text = getString(R.string.data_dir_export_failed, "storage unavailable")
+            }
+        }
+    }
+
+    /**
+     * Asks before an import, then replaces the database.
+     *
+     * The confirmation is not ceremony: [DataDirBackup.restore] deletes the
+     * live database, so a mis-tapped row would otherwise destroy a week of
+     * usage history with no intermediate step. What the archive contains is
+     * unknown to this screen, so the message says what is replaced rather than
+     * claiming the import is safe.
+     */
+    private fun confirmRestore(uri: Uri) {
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.data_dir_restore_title)
+            .setMessage(R.string.data_dir_restore_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.data_dir_restore_confirm) { _, _ -> restoreDatabase(uri) }
+            .show()
+    }
+
+    private fun restoreDatabase(uri: Uri) {
+        val context = requireContext()
+        val dbDir = dataDirStore.effectiveDir(context)
+        dataDirStatus.text = getString(R.string.data_dir_restoring)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        DataDirBackup.restore(input, dbDir)
+                    } ?: DataDirBackup.Result.Failed("no input stream")
+                }.getOrElse { DataDirBackup.Result.Failed(it.message ?: it.javaClass.simpleName) }
+            }
+            when (result) {
+                DataDirBackup.Result.Restored -> {
+                    dataDirStatus.text = getString(R.string.data_dir_restored)
+                    Toast.makeText(context, R.string.data_dir_restored, Toast.LENGTH_SHORT).show()
+                }
+                is DataDirBackup.Result.Failed -> {
+                    // Only this branch reads the reason: a restore that failed
+                    // half-way is the case where the operator must be told what
+                    // was wrong, and the live database is still intact.
+                    dataDirStatus.text = getString(R.string.data_dir_restore_failed, result.reason)
+                }
+                // An export's outcome is not this method's business, but the
+                // sealed interface is shared, so the compiler needs the branch.
+                is DataDirBackup.Result.Exported -> Unit
+            }
+        }
     }
 
     /**

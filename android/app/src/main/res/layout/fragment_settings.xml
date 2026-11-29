@@ -81,6 +81,31 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="@string/settings_add_data_dir" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/button_backup_db"
+                            style="@style/Widget.App.Button.Compact.Secondary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/settings_backup_db" />
+
+                        <Button
+                            android:id="@+id/button_restore_db"
+                            style="@style/Widget.App.Button.Compact.Secondary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:text="@string/settings_restore_db" />
+                    </LinearLayout>
+
                     <TextView
                         android:id="@+id/data_dir_status"
                         android:layout_width="match_parent"

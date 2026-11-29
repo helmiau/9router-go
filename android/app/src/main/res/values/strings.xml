@@ -841,9 +841,43 @@
          list always shows every saved entry and which one is active. -->
     <string name="section_database_location">Database location</string>
     <string name="settings_add_data_dir">Add folder…</string>
+    <string name="settings_backup_db">Export database</string>
+    <string name="settings_restore_db">Import database</string>
+    <string name="data_dir_restore_title">Replace the current database?</string>
+    <string name="data_dir_restore_message">The backup will replace the providers, keys and usage history in the active folder. The current database is kept alongside until the restore is confirmed, so a failed import changes nothing.</string>
+    <string name="data_dir_restore_confirm">Replace</string>
+    <string name="data_dir_restored">Database restored</string>
+    <string name="data_dir_restore_failed">Could not restore: %1$s</string>
+    <string name="data_dir_exported">Database exported</string>
+    <string name="data_dir_exporting">Exporting the database…</string>
+    <string name="data_dir_restoring">Restoring the database…</string>
+    <string name="data_dir_export_failed">Could not export: %1$s</string>
+    <string name="data_dir_no_picker">This device has no file picker.</string>
+
     <!-- The row that stands in for the app-private folder before a folder has
          been picked. Named as the default rather than as a location, so it is
          not read as one more entry an operator might try to remove. -->
     <string name="data_dir_default">App storage (default)</string>
     <string name="data_dir_switched">Active location: %1$s</string>
+
+    <!-- Switching locations. The wording names what actually happens: the
+         gateway's providers, keys and usage history live in the folder, so a
+         switch carries them across rather than starting empty. An operator who
+         reads "switch" and expects a pointer change would otherwise find a fresh
+         dashboard and no way back to the data they had. -->
+    <string name="data_dir_switch_title">Switch database location?</string>
+    <string name="data_dir_switch_move">The gateway\'s data will be moved to %1$s. Nothing is deleted until the copy is complete.</string>
+    <string name="data_dir_switch_empty">%1$s has no data yet, so the gateway will start fresh there. The current data stays where it is.</string>
+    <string name="data_dir_switch_confirm">Move and switch</string>
+    <string name="data_dir_migrating">Moving data to %1$s…</string>
+    <string name="data_dir_migrate_failed">Could not move the data: %1$s</string>
+
+    <!-- Removing a location. Only the entry goes: a folder the operator picked
+         themselves is theirs, and this screen deleting it would be irreversible
+         in a way the row it belonged to is not. -->
+    <string name="data_dir_remove_title">Remove this location?</string>
+    <string name="data_dir_remove_active">%1$s is the active location. Removing it switches to another saved location; the folder and its data stay where they are.</string>
+    <string name="data_dir_remove_inactive">%1$s will be removed from the list. The folder and its data stay where they are.</string>
+    <string name="data_dir_remove_confirm">Remove</string>
+    <string name="data_dir_removed">Removed %1$s from the list</string>
 </resources>
