@@ -63,16 +63,30 @@ class InAppUpdater(private val context: Context) {
         val onChannel = releases
             .filter { config.accepts(it.tagName) }
             .sortedWith { a, b -> compare(b.tagName, a.tagName) }
-        val latest = onChannel.firstOrNull { it.androidAsset != null }
-            ?: return@withContext UpdateCheck.NoApkOnThisChannel(
-                channel = config.channel,
-                newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
-                // A release that carries a gateway binary but no APK is still
-                // an update this install can take, through the in-place path.
-                // Reporting it lets Settings point at the button that applies
-                // it instead of telling the operator to wait for an APK.
-                gatewayOnly = onChannel.firstOrNull { it.gatewayBinaryAsset() != null }?.tagName,
-            )
+
+        // An operator on the experimental channel follows the experimental
+        // builds, not the newest release of any kind. Without this narrowing the
+        // stable `1.9.16` outranks `1.9.16-exp.N` (stable is newer than the
+        // same base's prerelease, per [compare]), so an experimental operator
+        // was offered the stable build back and the newest `-exp.N` was never
+        // detected — which is the reported "experimental versions are not found".
+        // Preferring the channel's own builds fixes it; the stable fallback
+        // only applies when no experimental release carries an installable APK.
+        val withApk = onChannel.filter { it.androidAsset != null }
+        val latest = when (config.channel) {
+            UpdateConfig.CHANNEL_EXPERIMENTAL ->
+                withApk.firstOrNull { it.tagName.contains("-exp", ignoreCase = true) }
+                    ?: withApk.firstOrNull()
+            else -> withApk.firstOrNull()
+        } ?: return@withContext UpdateCheck.NoApkOnThisChannel(
+            channel = config.channel,
+            newestOnChannel = onChannel.firstOrNull()?.tagName ?: "(none)",
+            // A release that carries a gateway binary but no APK is still
+            // an update this install can take, through the in-place path.
+            // Reporting it lets Settings point at the button that applies
+            // it instead of telling the operator to wait for an APK.
+            gatewayOnly = onChannel.firstOrNull { it.gatewayBinaryAsset() != null }?.tagName,
+        )
 
         if (!isNewer(latest.tagName, currentVersion)) {
             return@withContext UpdateCheck.UpToDate(currentVersion)

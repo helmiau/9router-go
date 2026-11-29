@@ -66,7 +66,7 @@ class HomeFragment : Fragment() {
     private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
     private lateinit var validationText: TextView
     private lateinit var statusUptime: TextView
-    private lateinit var bindSummary: TextView
+    private lateinit var bindPortPill: TextView
     private lateinit var addressCount: TextView
     /**
      * The host-telemetry reader, and the views it paints.
@@ -129,7 +129,7 @@ class HomeFragment : Fragment() {
         portInput = view.findViewById(R.id.input_port)
         validationText = view.findViewById(R.id.validation_text)
         statusUptime = view.findViewById(R.id.status_uptime)
-        bindSummary = view.findViewById(R.id.bind_summary)
+        bindPortPill = view.findViewById(R.id.bind_port_pill)
         addressCount = view.findViewById(R.id.address_count)
         // Run and Stop mirror the status card above them, so the operator never
         // reads "running" next to a Run button that says otherwise. One button
@@ -625,8 +625,13 @@ class HomeFragment : Fragment() {
     private fun applySavingState() {
         if (!savingAddress) return
         savingSince = SystemClock.elapsedRealtime()
-        bindSummary.text = getString(R.string.bind_set_restarting)
         statusText.text = getString(R.string.gateway_restarting)
+        // The pill holds a port, not a sentence: an "applying the new address"
+        // line in 12sp mono would wrap and push the heading row apart mid-
+        // restart, and the hero card already carries the in-flight state. The
+        // value written here is the port just saved, so the pill shows where
+        // the gateway is going rather than where it has been.
+        bindPortPill.text = GatewayConfig(requireContext()).portOrDefault().toString()
         statusUptime.text = ""
         runButton.isEnabled = false
         stopButton.isEnabled = false
@@ -811,13 +816,15 @@ class HomeFragment : Fragment() {
         runButton.isEnabled = true
         stopButton.isEnabled = alive
         val config = GatewayConfig(requireContext())
-        // The bind the gateway was launched with, not the address this device
-        // dials. dashboardUrl() rewrites a wildcard bind to 127.0.0.1 because
-        // that is what a local client must connect to, which is right for the
-        // addresses card and wrong here: this line is labelled "Bind address &
-        // port", and showing 127.0.0.1 while the gateway listens on 0.0.0.0
-        // reads as "the switch did nothing".
-        bindSummary.text = "${config.host}:${config.portOrDefault()}"
+        // The port alone, on the heading line where the card is labelled
+        // "Bind address & port": the host half is already carried by the
+        // "Reachable on this network" switch below it, and printing
+        // "0.0.0.0:20130" under the heading repeated a value the switch states.
+        // The old line also used dashboardUrl(), which rewrites a wildcard bind
+        // to 127.0.0.1 - correct for the addresses card, wrong for a line
+        // labelled "Bind address", where reading 127.0.0.1 while the gateway
+        // listens on 0.0.0.0 reads as "the switch did nothing".
+        bindPortPill.text = config.portOrDefault().toString()
         // The hero card's uptime line. The start time is the service's, not
         // this screen's: the gateway outlives the fragment, and a screen that
         // began counting when it opened would show a long-running gateway as

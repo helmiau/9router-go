@@ -1,6 +1,7 @@
 package go.ninerouter.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -19,6 +20,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.core.content.ContextCompat
 import com.google.android.material.color.MaterialColors
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -59,10 +61,37 @@ class SettingsFragment : Fragment() {
     private lateinit var config: GatewayConfig
     private lateinit var updateConfig: UpdateConfig
 
+    private lateinit var dataDirList: LinearLayout
+    private lateinit var addDataDirButton: Button
+    private lateinit var dataDirStatus: TextView
+    private lateinit var dataDirStore: DataDirStore
+
+    /**
+     * The folder picker for the database location.
+     *
+     * A field-level launcher, registered before the view exists: the system
+     * requires `registerForActivityResult` to be called during fragment
+     * initialization, and a launcher assigned inside `onCreateView` would be a
+     * lateinit property that the click listener could reach before the
+     * assignment ran — an UninitializedPropertyAccessException on the first tap.
+     */
+    private val dataDirPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            onDataDirPicked(uri)
+        }
+
+    /**
+     * Density-independent pixels, read from the host's own metrics.
+     *
+     * The same helper the dashboard settings form defines: both screens build
+     * rows by hand rather than by layout, and both need the one conversion. Kept
+     * private per screen because the row builders it feeds are also private.
+     */
+    private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
+
     private lateinit var channelInput: AutoCompleteTextView
     private lateinit var currentPasswordInput: EditText
     private lateinit var newPasswordInput: EditText
-    private lateinit var confirmPasswordInput: EditText
     private lateinit var passwordStatus: TextView
     private lateinit var autoLoginSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var passwordStore: DashboardPasswordStore
@@ -100,10 +129,14 @@ class SettingsFragment : Fragment() {
         updateGatewayButton = view.findViewById(R.id.button_update_gateway)
         currentPasswordInput = view.findViewById(R.id.input_current_password)
         newPasswordInput = view.findViewById(R.id.input_new_password)
-        confirmPasswordInput = view.findViewById(R.id.input_confirm_password)
         passwordStatus = view.findViewById(R.id.password_status)
         passwordStore = DashboardPasswordStore(requireContext())
         autoLoginSwitch = view.findViewById(R.id.switch_auto_login)
+        // The stored credential is filled in automatically: the operator is
+        // changing a password they already set, so retyping the current one is
+        // busywork. The field still shows masked text and keeps its show/hide
+        // toggle, so a passer-by cannot read it off the screen.
+        currentPasswordInput.setText(passwordStore.password)
         // The switch shows what is stored, not what the app will do: it can be
         // on while no credential has been typed yet, which is the state a fresh
         // install is in. isChecked is the toggle; hasCredential is the thing it
@@ -148,6 +181,21 @@ class SettingsFragment : Fragment() {
 
         checkUpdateButton.setOnClickListener { checkForUpdate() }
         updateGatewayButton.setOnClickListener { checkGatewayBinaryUpdate() }
+
+        // Database location. The gateway keeps its SQLite file, its log and its
+        // token files in one directory; the operator chooses which. Each saved
+        // entry is a row; "Add folder…" opens the system picker and the grant is
+        // kept, so a re-pick needs no second round trip.
+        dataDirList = view.findViewById(R.id.data_dir_list)
+        addDataDirButton = view.findViewById(R.id.button_add_data_dir)
+        dataDirStatus = view.findViewById(R.id.data_dir_status)
+        dataDirStore = DataDirStore(requireContext())
+        buildDataDirRows()
+        addDataDirButton.setOnClickListener {
+            // A dismissed picker adds nothing: the entry is written only once a
+            // folder comes back from the picker.
+            dataDirPicker.launch(null)
+        }
         // Startup and battery exemption moved to Home: both are gateway
         // lifecycle, not app preference. The operator who sets "start on boot"
         // or grants a battery exemption is thinking about keeping the gateway
@@ -507,11 +555,6 @@ class SettingsFragment : Fragment() {
     private fun changePassword() {
         val current = currentPasswordInput.text.toString()
         val newPassword = newPasswordInput.text.toString()
-        val confirm = confirmPasswordInput.text.toString()
-        if (newPassword != confirm) {
-            passwordStatus.setText(R.string.password_mismatch)
-            return
-        }
         // No length floor. The gateway has none: changeDashboardPassword takes
         // the new password straight to bcrypt, and the dashboard's own form
         // enforces six. An eight-character minimum here was this app inventing a
@@ -533,9 +576,11 @@ class SettingsFragment : Fragment() {
                     // credential written from anywhere else would be one the
                     // gateway has not confirmed.
                     if (passwordStore.autoLogin) passwordStore.remember(newPassword)
-                    currentPasswordInput.text.clear()
+                    // The current-password field now holds the newest working
+                    // credential, so a second change starts from the live one
+                    // rather than the one that has just been retired.
+                    currentPasswordInput.setText(newPassword)
                     newPasswordInput.text.clear()
-                    confirmPasswordInput.text.clear()
                 }
                 is DashboardAuthClient.Result.Rejected ->
                     passwordStatus.text = result.message
@@ -661,5 +706,112 @@ class SettingsFragment : Fragment() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) = block()
         }
+    }
+
+    /**
+     * Draws one row per saved database location, with the active one marked.
+     *
+     * Rebuilt from the store on every call rather than updated in place, because
+     * the list is the whole surface: an operator who just added a folder needs to
+     * see it selected, and an operator who deleted one needs it gone. The rows
+     * are also the only place a location can be switched, so each row's click
+     * makes that location the gateway's default for the next start.
+     */
+    private fun buildDataDirRows() {
+        dataDirList.removeAllViews()
+        val entries = dataDirStore.entries()
+        if (entries.isEmpty()) {
+            // The app-private folder is the gateway's default, but it is not a
+            // stored entry: listing it would suggest it can be removed, and
+            // removing it would leave the gateway with nowhere to write.
+            dataDirList.addView(dataDirRow(null, requireContext().getString(R.string.data_dir_default)))
+        } else {
+            entries.forEach { entry ->
+                dataDirList.addView(dataDirRow(entry, entry.displayLabel()))
+            }
+        }
+    }
+
+    private fun dataDirRow(entry: DataDirEntry?, label: String): View {
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 12.dp, 0, 12.dp)
+            isClickable = true
+        }
+        // Only the text column is shown; the folder itself is the label, and a
+        // monospace address under it identifies which of two same-named folders
+        // this one is.
+        val textColumn = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { weight = 1f }
+        }
+        row.addView(textColumn)
+
+        val active = entry != null && entry.active
+        textColumn.addView(TextView(requireContext()).apply {
+            text = if (active) "• $label" else label
+            setTextColor(
+                MaterialColors.getColor(
+                    row,
+                    if (active) com.google.android.material.R.attr.colorPrimary
+                    else android.R.attr.textColorPrimary,
+                ),
+            )
+            textSize = 14f
+        })
+        if (entry != null) {
+            textColumn.addView(TextView(requireContext()).apply {
+                text = entry.path
+                textSize = 11f
+                setTextColor(MaterialColors.getColor(row, android.R.attr.textColorSecondary))
+                setTypeface(android.graphics.Typeface.MONOSPACE)
+            })
+        }
+        // The active row is the one the gateway reads, so tapping it is a no-op
+        // rather than a confused switch. Others become the active one and the
+        // gateway picks the folder up on its next start.
+        row.setOnClickListener {
+            if (entry == null) return@setOnClickListener
+            dataDirStore.setActive(entry.id)
+            buildDataDirRows()
+            dataDirStatus.text = getString(R.string.data_dir_switched, entry.displayLabel())
+        }
+        return row
+    }
+
+    /**
+     * Keeps the folder the operator just picked.
+     *
+     * The SAF grant is persisted first: without it the entry would resolve to a
+     * directory the process cannot open after a restart. A dismissed picker
+     * (null uri) adds nothing and leaves the previous row list untouched.
+     */
+    private fun onDataDirPicked(uri: Uri?) {
+        if (uri == null) return
+        val kept = runCatching {
+            requireContext().contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        if (kept.isFailure) {
+            dataDirStatus.text = getString(R.string.settings_no_folder_access)
+            return
+        }
+        val treeId = treeDocumentId(uri)
+        val entry = dataDirStore.add(
+            label = treeId,
+            path = uri.toString(),
+            isContentUri = true,
+        )
+        buildDataDirRows()
+        dataDirStatus.text = getString(R.string.data_dir_switched, entry.displayLabel())
+        Toast.makeText(
+            requireContext(),
+            getString(R.string.data_dir_switched, entry.displayLabel()),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 }

@@ -284,8 +284,15 @@ class DashboardSettingsSection(
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = cardParams()
-            setPadding(16.dp, 14.dp, 16.dp, 14.dp)
+            // Only the two Require login / Require API key rows go through here,
+            // so this spacing is theirs. The gap between them is 12dp, half of
+            // what it was: the two rows' padding (6dp each) meets in the middle
+            // with no outer margin in between. The first row's top gap comes
+            // from its own margin, and the last row's bottom gap from the
+            // 12dp margin the security slot already carries in the layout, so
+            // this pair reads as one stack rather than two loose groups.
+            layoutParams = securityRowParams()
+            setPadding(0.dp, 6.dp, 0.dp, 6.dp)
         }
         // Title and subtitle stack in the left column; the toggle sits level
         // with them in the right column, so the row reads title/subtitle on one
@@ -300,17 +307,40 @@ class DashboardSettingsSection(
         box.addView(textColumn)
         val titleView = TextView(activity).apply {
             text = title
+            // 14sp regular, matching `textAppearanceBodyMedium` on the
+            // auto-login label above this row on the same card. This title
+            // was BOLD while the auto-login label beside it was regular, so
+            // two rows of the same reading level printed at different weights
+            // and the security pair looked like headings for something below.
             textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, android.graphics.Typeface.NORMAL)
             setTextColor(attrColor(android.R.attr.textColorPrimary))
         }
         textColumn.addView(titleView)
         if (description != null) {
-            textColumn.addView(TextView(activity).apply {
+            // A TextView, not a bare View, so the 4dp gap below the title goes
+            // on the TextView's own layout params — setting `topMargin` on the
+            // view itself does not compile, and the gap would silently vanish
+            // otherwise.
+            val hintView = TextView(activity).apply {
                 text = description
-                textSize = 11f
+                // 12sp and a 4dp gap below the title, both matching the
+                // auto-login hint two rows up on the same card
+                // (`auto_login_hint` in fragment_settings.xml uses
+                // `textAppearanceBodySmall` and `layout_marginTop="4dp"`).
+                // This row's hint used to be an ad-hoc 11f with no gap, so the
+                // pair read as one cramped line next to the switch, and the four
+                // controls on this card did not share a type scale.
+                textSize = 12f
                 setTextColor(attrColor(android.R.attr.textColorSecondary))
-            })
+            }
+            textColumn.addView(
+                hintView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = 4.dp },
+            )
         }
         // The toggle is the row's own control, placed beside the text. No
         // spacer between: the row is one compact line, not a stacked form.
@@ -328,6 +358,19 @@ class DashboardSettingsSection(
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = 12.dp; bottomMargin = 12.dp }
+
+    /**
+     * Row spacing for the Require login / Require API key rows. These two are a
+     * single group with the auto-login switch on this card — the operator reads
+     * all three together — so they take the same gap the card's other controls
+     * take rather than the 12dp/12dp card gap that separates distinct cards.
+     * The bottom margin is zero: it is the padding of the row *below* that closes
+     * the gap, and stacking both doubled it.
+     */
+    private fun securityRowParams() = LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.MATCH_PARENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = 6.dp; bottomMargin = 0.dp }
 
     private fun attrColor(attr: Int): Int {
         val typed = activity.obtainStyledAttributes(intArrayOf(attr))

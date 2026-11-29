@@ -834,4 +834,16 @@
     <string name="tailscale_needs_key">Paste an auth key from the Tailscale admin console first.</string>
     <string name="tailscale_funnel_off">Funnel is not enabled on your tailnet. Enable it, then try again.</string>
     <string name="tailscale_key_note">The key is stored so the node can re-authenticate itself after a restart.</string>
+
+    <!-- Database location. The operator chooses where the gateway keeps its
+         SQLite file, its log and its token files: the app-private default, or
+         any folder they pick. A location is never replaced silently, so the
+         list always shows every saved entry and which one is active. -->
+    <string name="section_database_location">Database location</string>
+    <string name="settings_add_data_dir">Add folder…</string>
+    <!-- The row that stands in for the app-private folder before a folder has
+         been picked. Named as the default rather than as a location, so it is
+         not read as one more entry an operator might try to remove. -->
+    <string name="data_dir_default">App storage (default)</string>
+    <string name="data_dir_switched">Active location: %1$s</string>
 </resources>

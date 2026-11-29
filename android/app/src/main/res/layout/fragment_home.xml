@@ -201,18 +201,36 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
+                <!--
+                Bind address & port, with the port itself beside the heading.
+                The port is the value the operator set and the one thing on this
+                card worth reading at a glance, so it sits on the heading line in
+                the mono style the addresses card uses for the same reason - and
+                it is not a state, so there is no dot beside it the way
+                Cloudflare and Tailscale carry one for running/stopped.
+            -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
                 <TextView
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:text="@string/bind_heading"
                     android:textAppearance="?attr/textAppearanceTitleSmall" />
 
                 <TextView
-                    android:id="@+id/bind_summary"
-                    android:layout_width="match_parent"
+                    android:id="@+id/bind_port_pill"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:background="@drawable/bg_chip_mono"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:textAppearance="?attr/textAppearanceMonoSmall" />
+            </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/bind_fields"
@@ -321,27 +339,33 @@
               "start on boot" or grants a battery exemption is thinking about
               keeping the gateway reachable, which is this screen's job.
             -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="28dp"
-                android:text="@string/section_background"
-                android:textAppearance="?attr/textAppearanceTitleSmall"
-                android:textColor="?android:attr/textColorPrimary" />
-
+            <!-- Keep running. Its heading sits inside the card, matching the Address
+                 and Bind cards on this same screen: a heading outside the box
+                 reads as a caption floating above it, while the operator wants
+                 the name on the card the switches live in. The card keeps its
+                 own id (keep_running_card) so HomeFragment's show/hide still
+                 finds it. -->
             <LinearLayout
                 android:id="@+id/keep_running_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="28dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/section_background"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textColor="?android:attr/textColorPrimary" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switch_start_on_open"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
                     android:minHeight="48dp"
                     android:text="@string/field_start_on_open"
                     android:textAppearance="?attr/textAppearanceBodyMedium" />
