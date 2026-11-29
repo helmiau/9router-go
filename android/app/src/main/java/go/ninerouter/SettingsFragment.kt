@@ -790,18 +790,31 @@ class SettingsFragment : Fragment() {
         val active = isActive
         textColumn.addView(TextView(requireContext()).apply {
             text = if (active) "• $label" else label
-            setTextColor(
-                MaterialColors.getColor(
-                    row,
-                    if (active) com.google.android.material.R.attr.colorPrimary
-                    else android.R.attr.textColorPrimary,
-                ),
-            )
+            // The active mark is the bullet, not the colour. Painting the
+            // active row's label in the accent made it read as a heading
+            // rather than one row of a list, and it was worst on the
+            // app-storage row, which has no mono subtitle under it to give
+            // the colour something to belong to. Same weight and colour as
+            // every other row now: the bullet is the only difference.
+            setTextColor(MaterialColors.getColor(row, android.R.attr.textColorPrimary))
             textSize = 14f
         })
         if (entry != null) {
             textColumn.addView(TextView(requireContext()).apply {
                 text = entry.path
+                textSize = 11f
+                setTextColor(MaterialColors.getColor(row, android.R.attr.textColorSecondary))
+                setTypeface(android.graphics.Typeface.MONOSPACE)
+            })
+        } else {
+            // The app-storage row carries a subtitle too, so it is the same
+            // two-line shape as every saved location rather than a lone loud
+            // label. It is the resolved path, shown plainly: there is nothing
+            // to disambiguate, but a row whose second line is missing reads as
+            // a different kind of row inside the same list.
+            val defaultDir = DataDirStore.fallbackDir(requireContext().filesDir)
+            textColumn.addView(TextView(requireContext()).apply {
+                text = defaultDir.absolutePath
                 textSize = 11f
                 setTextColor(MaterialColors.getColor(row, android.R.attr.textColorSecondary))
                 setTypeface(android.graphics.Typeface.MONOSPACE)
@@ -814,11 +827,10 @@ class SettingsFragment : Fragment() {
         // way back. The confirmation therefore names what moves, and the
         // install is copied before the active entry is rewritten.
         row.setOnClickListener {
-            if (entry != null && entry.active) return@setOnClickListener
-            // The default row carries no entry, so it has nothing to switch to
-            // through the switch path: tapping it moves the active mark back to
-            // the app-private folder by switching to whichever saved entry is
-            // not active, and once that is done it becomes a no-op again.
+            if (isActive) return@setOnClickListener
+            // The app-storage row carries no entry, so it has no saved location
+            // to switch through [confirmSwitch]: tapping it runs the default
+            // path, which moves the data and re-lists the destination.
             if (entry == null) {
                 switchToDefault()
                 return@setOnClickListener
