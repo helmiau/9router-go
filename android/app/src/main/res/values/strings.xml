@@ -841,6 +841,25 @@
          list always shows every saved entry and which one is active. -->
     <string name="section_database_location">Database location</string>
     <string name="settings_add_data_dir">Add folder…</string>
+    <!-- Puts a saved location back on the list. Deliberately not worded
+         "restore": the gateway stays where it is, and the difference from
+         the switch below is the whole point of the button. -->
+    <string name="settings_restore_location">Put a saved location back…</string>
+    <string name="data_dir_row_menu">Location actions</string>
+    <string name="data_dir_filter_hint">Search saved locations</string>
+    <!-- "N of M shown" under the search box, written only while a query hides
+         something. An operator who typed a folder name and got two rows has no
+         way to know whether those two are the whole list or two of seven, and
+         choosing one is choosing where the gateway keeps its database. -->
+    <string name="data_dir_filter_count">%1$d of %2$d shown</string>
+    <!-- The third line of a saved location's row. The prefix carries the label so
+         the durations below stay plain nouns in every language. -->
+    <string name="data_dir_used_prefix">Last used %1$s</string>
+    <string name="data_dir_used_just_now">just now</string>
+    <string name="data_dir_used_minutes">%1$d min ago</string>
+    <string name="data_dir_used_hours">%1$d h ago</string>
+    <string name="data_dir_used_days">%1$d d ago</string>
+    <string name="data_dir_used_years">%1$d y ago</string>
     <string name="settings_backup_db">Export database</string>
     <string name="settings_restore_db">Import database</string>
     <string name="data_dir_restore_title">Replace the current database?</string>
@@ -887,6 +906,12 @@
     <string name="data_dir_export_then_remove">Export a backup, then remove</string>
     <string name="data_dir_remove_next">The gateway will switch to %1$s. Its data stays where it is.</string>
     <string name="data_dir_removed">Removed %1$s from the list</string>
+    <!-- Said when a saved location is put back into the list. Different from
+         "Active location:" on purpose: adding a row back is not choosing it,
+         and the gateway keeps running from the folder it was already using.
+         Named "location_restored" because "restored" already belongs to the
+         import-archive message above, and the two are different gestures. -->
+    <string name="data_dir_location_restored">%1$s is back on the list. The active location is unchanged.</string>
     <string name="data_dir_merging">Merging %1$s into the active location…</string>
     <string name="data_dir_merged">%1$s merged into %2$s</string>
     <string name="data_dir_merge_failed">Could not merge: %1$s. The entry was kept.</string>

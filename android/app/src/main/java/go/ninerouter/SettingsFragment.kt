@@ -12,6 +12,7 @@ import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -75,6 +76,18 @@ class SettingsFragment : Fragment() {
 
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
+
+    /** The "put a saved location back" door, distinct from [addDataDirButton]. */
+    private lateinit var restoreLocationButton: Button
+
+    /** The search box beside the location list; only visible on a long list. */
+    private lateinit var dataDirFilter: EditText
+
+    /** The "N of M shown" line under the search box; hidden until a query hides something. */
+    private lateinit var dataDirFilterCount: TextView
+
+    /** The query the operator typed, kept across a rebuild of the rows. */
+    private var dataDirQuery = ""
     private lateinit var backupDbButton: Button
     private lateinit var restoreDbButton: Button
     private lateinit var dataDirStatus: TextView
@@ -233,6 +246,16 @@ class SettingsFragment : Fragment() {
         // kept, so a re-pick needs no second round trip.
         dataDirList = view.findViewById(R.id.data_dir_list)
         addDataDirButton = view.findViewById(R.id.button_add_data_dir)
+        restoreLocationButton = view.findViewById(R.id.button_restore_location)
+        dataDirFilter = view.findViewById(R.id.data_dir_filter)
+        dataDirFilterCount = view.findViewById(R.id.data_dir_filter_count)
+        dataDirFilter.addTextChangedListener(afterTextChanged {
+            // The query is kept in a field rather than read back from the box:
+            // buildDataDirRows runs on add, remove and switch as well as on
+            // typing, and a rebuild must not lose what was typed.
+            dataDirQuery = dataDirFilter.text?.toString().orEmpty()
+            buildDataDirRows()
+        })
         backupDbButton = view.findViewById(R.id.button_backup_db)
         restoreDbButton = view.findViewById(R.id.button_restore_db)
         dataDirStatus = view.findViewById(R.id.data_dir_status)
@@ -240,7 +263,22 @@ class SettingsFragment : Fragment() {
         buildDataDirRows()
         addDataDirButton.setOnClickListener {
             // A dismissed picker adds nothing: the entry is written only once a
-            // folder comes back from the picker.
+            // folder comes back from the picker. `restoringLocations` is
+            // cleared here rather than set: the ordinary tap means "use this
+            // folder", and leaving the flag set from an earlier restore would
+            // make the next ordinary pick silent about a location the
+            // operator meant to switch to.
+            restoringLocations = false
+            dataDirPicker.launch(null)
+        }
+        // Putting a saved location back on the list is a different gesture from
+        // picking a new one, and it needs its own door because the picker cannot
+        // tell them apart: both arrive as a tree URI. Without this, the only way
+        // to restore a row is "Add folder", which takes the active mark off the
+        // folder the gateway is running from - the exact damage this screen is
+        // supposed to let an operator repair.
+        restoreLocationButton.setOnClickListener {
+            restoringLocations = true
             dataDirPicker.launch(null)
         }
         // Export/Import, because the two operations highest on a first-time
@@ -763,6 +801,32 @@ class SettingsFragment : Fragment() {
     }
 
     /**
+     * How many rows the list takes before it grows a scroll container and a
+     * search box.
+     *
+     * Three, not one, because four rows are where a list starts to be a thing
+     * an operator reads rather than glances at: at three every folder is still
+     * on screen at once, and both the scrollbar and the search field would be
+     * furniture nobody uses. Past three the rows stop all being visible, and
+     * the two controls start paying for themselves.
+     *
+     * Counted against the rows actually drawn - the app-storage row included,
+     * since it is a row like any other - not against the entries in the store.
+     */
+    private val DATA_DIR_SCROLL_THRESHOLD = 3
+
+    /**
+     * The ceiling for the location list, in dp.
+     *
+     * Four rows plus the app-storage row is what the threshold reaches, and a
+     * box that held every one of them would take half the card this screen
+     * ships - the password, startup, updates and appearance sections all live
+     * below it. 240dp shows about four rows with a partial fifth, which reads
+     * as "there is more" without spending the screen on it.
+     */
+    private val DATA_DIR_MAX_HEIGHT_DP = 240
+
+    /**
      * Draws every saved location, with the active one promoted to the top.
      *
      * Rebuilt from the store on every call rather than updated in place, because
@@ -771,11 +835,13 @@ class SettingsFragment : Fragment() {
      * are also the only place a location can be switched, so each row's click
      * makes that location the gateway's default for the next start.
      *
-     * Active first, then the rest in reverse stored order: the entry an operator
-     * just picked is the one they are looking for, and with twenty folders in the
-     * list it would otherwise be the last row on the screen. The active row goes
-     * top because "which one is the gateway using" is the first question this
-     * card gets asked.
+     * Active first, then the rest by recency of use: the entry an operator just
+     * picked is the one they are looking for, and with twenty folders in the list
+     * it would otherwise be the last row on the screen. The active row goes top
+     * because "which one is the gateway using" is the first question this card
+     * gets asked, and below it the order answers the second - "which of these
+     * have I actually touched" - which is what makes thinning a long list a
+     * decision rather than a guess.
      */
     private fun buildDataDirRows() {
         dataDirList.removeAllViews()
@@ -794,10 +860,167 @@ class SettingsFragment : Fragment() {
             ),
         )
         val active = entries.filter { it.active }
-        val rest = entries.filterNot { it.active }.asReversed()
+        val rest = entries.filterNot { it.active }
+            .sortedWith(compareByDescending { it.lastUsedAt })
+        var shown = 0
         (active + rest).forEach { entry ->
-            dataDirList.addView(dataDirRow(entry, entry.displayLabel(), entry.active))
+            // The filter hides rather than reorders: keeping the active row at
+            // the top through a search is the difference between "the list
+            // shrank" and "the gateway moved", and an operator who searched for
+            // a folder they were about to switch to would read the wrong one.
+            if (matchesQuery(entry)) {
+                dataDirList.addView(dataDirRow(entry, entry.displayLabel(), entry.active))
+                shown++
+            }
         }
+        // Counts what is on the screen, not what is stored. The threshold is a
+        // statement about a list the operator reads, so the app-storage row that
+        // is always there has to be part of it - and a search that leaves one
+        // row on screen is a short list again, scrollbar or not.
+        applyDataDirListMode(shown + 1)
+        updateFilterCount(shown + 1, entries.size)
+    }
+
+    /**
+     * Reports what the list is showing, when there is anything to report.
+     *
+     * Only written while a query is in the box, and only when it hides
+     * something. An operator who typed a folder name and got two rows back has
+     * no way to know whether those two are the whole list or two of seven, and
+     * choosing one of them is choosing where the gateway keeps its database.
+     */
+    private fun updateFilterCount(visible: Int, total: Int) {
+        val filterable = total + 1
+        dataDirFilterCount.visibility =
+            if (dataDirQuery.isNotBlank() && visible < filterable) View.VISIBLE else View.GONE
+        if (dataDirFilterCount.visibility != View.VISIBLE) return
+        dataDirFilterCount.text = getString(
+            R.string.data_dir_filter_count,
+            visible,
+            filterable,
+        )
+    }
+
+    /**
+     * True when [entry] matches what the operator typed, always for an empty
+     * query.
+     *
+     * Both the label and the path are searched: the label is what an operator
+     * remembers ("Downloads") and the path is what makes two same-named folders
+     * distinct, so a search that only saw the label would not be able to pick
+     * between them.
+     */
+    private fun matchesQuery(entry: DataDirEntry): Boolean {
+        if (dataDirQuery.isBlank()) return true
+        val needle = dataDirQuery.trim().lowercase()
+        return entry.displayLabel().lowercase().contains(needle) ||
+            entry.path.lowercase().contains(needle)
+    }
+
+    /**
+     * Gives the list its scroll container and search field when it is long
+     * enough to need them, and takes them back when it is not.
+     *
+     * The rows stay in [dataDirList] either way - the container is its parent,
+     * rebuilt here rather than left in the layout so a short list is not capped
+     * at 240dp for no reason. This screen already holds 69 settings rows, so a
+     * location list that grew without a ceiling would push everything below it
+     * out of view.
+     *
+     * [rowCount] is what is on the screen, app-storage row included: the
+     * threshold is a claim about a list an operator reads, so the row that is
+     * always present is part of the claim.
+     */
+    private fun applyDataDirListMode(rowCount: Int) {
+        val parent = dataDirList.parent as? ViewGroup
+        val index = parent?.indexOfChild(dataDirList) ?: return
+        val shouldCap = rowCount > DATA_DIR_SCROLL_THRESHOLD
+        val alreadyCapped = dataDirList.parent is ScrollView
+        val maxHeight = (DATA_DIR_MAX_HEIGHT_DP * resources.displayMetrics.density).toInt()
+
+        if (shouldCap == alreadyCapped) {
+            dataDirFilter.visibility = if (shouldCap) View.VISIBLE else View.GONE
+            if (alreadyCapped) dataDirList.post { capListHeight(maxHeight) }
+            return
+        }
+        // Cap, grow, or neither - the row list is detached and re-attached so
+        // the list itself is never rebuilt and a search in progress survives.
+        if (shouldCap) {
+            parent.removeView(dataDirList)
+            val scroll = ScrollView(requireContext()).apply {
+                // The cap is applied to this container, not to the list inside
+                // it: the list stays `wrap_content` so a short roster still
+                // shrinks the box, and the box scrolls only when the rows would
+                // otherwise run past the ceiling.
+                layoutParams = dataDirList.layoutParams
+                addView(dataDirList)
+            }
+            parent.addView(scroll, index)
+            // Posted so it runs after the rows are measured: reading
+            // `scroll.height` in the same pass reports the 0dp of a freshly
+            // attached view, and a cap set from that reading never takes hold.
+            scroll.post { capListHeight(maxHeight) }
+            dataDirFilter.visibility = View.VISIBLE
+        } else {
+            val scroll = dataDirList.parent as? ScrollView ?: return
+            val grandParent = scroll.parent as? ViewGroup ?: return
+            val scrollIndex = grandParent.indexOfChild(scroll)
+            scroll.removeView(dataDirList)
+            grandParent.removeView(scroll)
+            dataDirList.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            grandParent.addView(dataDirList, scrollIndex)
+            dataDirFilter.visibility = View.GONE
+        }
+    }
+
+    /**
+     * Holds the scroll container at its ceiling when the rows ask for more.
+     *
+     * The row list inside it stays `wrap_content` - a shorter roster must still
+     * shrink the container rather than leave a box of empty scroll - so the cap
+     * is applied to the ScrollView, not to the list. Also called after a search
+     * empties or shrinks the list, because the container was sized for the
+     * unfiltered roster and would otherwise stay at its ceiling.
+     */
+    private fun capListHeight(maxHeight: Int) {
+        val scroll = dataDirList.parent as? ScrollView ?: return
+        val wanted = dataDirList.height.coerceAtMost(maxHeight)
+        val params = scroll.layoutParams
+        if (params.height != wanted) {
+            params.height = wanted
+            scroll.layoutParams = params
+        }
+    }
+
+    /**
+     * "Last used <ago>" for the third line of a saved location's row, or null
+     * when the entry has never been the active one.
+     *
+     * Null rather than a placeholder: a row that has never been used has no date
+     * to report, and a date that reads as never-while-other-rows-have-real-ones
+     * is a third kind of row in a list of two kinds.
+     */
+    private fun lastUsedLabel(entry: DataDirEntry): String? {
+        if (entry.lastUsedAt <= 0L) return null
+        val elapsed = System.currentTimeMillis() - entry.lastUsedAt
+        val minutes = elapsed / 60_000L
+        val text = when {
+            minutes < 1L -> getString(R.string.data_dir_used_just_now)
+            minutes < 60L -> getString(R.string.data_dir_used_minutes, minutes.toInt())
+            minutes < 60L * 24L -> getString(R.string.data_dir_used_hours, (minutes / 60L).toInt())
+            minutes < 60L * 24L * 365L -> getString(
+                R.string.data_dir_used_days,
+                (minutes / (60L * 24L)).toInt(),
+            )
+            else -> getString(
+                R.string.data_dir_used_years,
+                (minutes / (60L * 24L * 365L)).toInt(),
+            )
+        }
+        return getString(R.string.data_dir_used_prefix, text)
     }
 
     private fun dataDirRow(entry: DataDirEntry?, label: String, isActive: Boolean): View {
@@ -836,6 +1059,19 @@ class SettingsFragment : Fragment() {
                 setTextColor(MaterialColors.getColor(row, android.R.attr.textColorSecondary))
                 setTypeface(android.graphics.Typeface.MONOSPACE)
             })
+            // A third line only when there is something to say. "Last used" is
+            // the line that makes the ordering below the active row readable, and
+            // the one an operator thinning the list needs before choosing which
+            // row to press the menu button on.
+            lastUsedLabel(entry)?.let { ago ->
+                textColumn.addView(TextView(requireContext()).apply {
+                    text = ago
+                    textSize = 11f
+                    setTextColor(
+                        MaterialColors.getColor(row, android.R.attr.textColorSecondary),
+                    )
+                })
+            }
         } else {
             // The app-storage row carries a subtitle too, so it is the same
             // two-line shape as every saved location rather than a lone loud
@@ -867,14 +1103,26 @@ class SettingsFragment : Fragment() {
             }
             confirmSwitch(entry)
         }
-        // Long-press removes the entry. Swipe-to-delete was the other option,
-        // but a row that also swallows taps is one where an accidental stroke
-        // looks identical to a deliberate tap; long-press plus a confirmation
-        // dialog makes the destructive gesture unmistakable.
-        row.setOnLongClickListener {
-            if (entry == null) return@setOnLongClickListener false
-            confirmRemove(entry)
-            true
+        // A menu button, not a long-press. Long-press is unadvertised: nothing
+        // on the screen says a row hides a third gesture, so an operator who
+        // never discovers it cannot remove a location they added by mistake.
+        // Swipe-to-delete was the other option, but a row that also swallows
+        // taps is one where an accidental stroke looks identical to a
+        // deliberate tap. A visible button announces the gesture, and the
+        // confirmation dialog still makes the destructive choice unmistakable.
+        // The app-storage row gets no button: it is not a saved entry, so there
+        // is nothing to remove.
+        if (entry != null) {
+            row.addView(ImageView(requireContext()).apply {
+                setImageResource(R.drawable.ic_nav_more)
+                val tint = MaterialColors.getColor(row, android.R.attr.textColorSecondary)
+                setColorFilter(tint)
+                contentDescription = getString(R.string.data_dir_row_menu)
+                setPadding(12.dp, 12.dp, 12.dp, 12.dp)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { confirmRemove(entry) }
+            })
         }
         return row
     }
@@ -1064,9 +1312,14 @@ class SettingsFragment : Fragment() {
      * The folder itself is never deleted: a location the operator picked is
      * theirs, on storage this app does not own, and a row disappearing is
      * undoable in a way an `rm -rf` of a folder they chose is not.
+     *
+     * A [RemoveLocationDialog] rather than `MaterialAlertDialogBuilder.setItems`:
+     * the builder's list was never drawn on device - the only control that
+     * reached the screen was Cancel, so every one of the three answers was
+     * unreachable. The dialog is a layout, so its rows exist because the layout
+     * says they do.
      */
     private fun confirmRemove(entry: DataDirEntry) {
-        val context = requireContext()
         val others = dataDirStore.entries().filterNot { it.id == entry.id }
         // The row the active mark will fall to once this one is gone. Named in
         // the dialog: an operator removing the active row is switching the
@@ -1074,40 +1327,17 @@ class SettingsFragment : Fragment() {
         // where it lands.
         val nextActive = others.firstOrNull { it.active }
             ?: others.firstOrNull()
-            ?.let { getString(R.string.data_dir_remove_next, it.displayLabel()) }
-        val options = mutableListOf<Int>()
-        // Merging is only meaningful when there is somewhere to merge into, and
-        // the entry is not the only one on the screen.
-        if (others.isNotEmpty() && entry.active == false) {
-            options += R.string.data_dir_merge_confirm
-        }
-        options += R.string.data_dir_remove_keep_confirm
-        if (DataDirBackup.suggestedName().isNotEmpty()) {
-            options += R.string.data_dir_export_then_remove
-        }
-        val labels = options.map { getString(it) }.toTypedArray()
-        val title = if (entry.active) {
-            getString(R.string.data_dir_remove_active, entry.displayLabel())
-        } else {
-            getString(R.string.data_dir_remove_inactive, entry.displayLabel())
-        }
-        val message = if (entry.active && nextActive != null) {
-            "$title\n\n$nextActive"
-        } else {
-            title
-        }
-        MaterialAlertDialogBuilder(context)
-            .setTitle(R.string.data_dir_remove_title)
-            .setMessage(message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setItems(labels) { _, which ->
-                when (options[which]) {
-                    R.string.data_dir_merge_confirm -> mergeIntoActive(entry)
-                    R.string.data_dir_export_then_remove -> exportThenRemove(entry)
-                    else -> removeEntryOnly(entry)
-                }
-            }
-            .show()
+        RemoveLocationDialog.newInstance(
+            entry = entry,
+            // Merging is only meaningful when there is somewhere to merge into,
+            // and the entry is not the only one on the screen.
+            canMerge = others.isNotEmpty() && entry.active == false,
+            nextActiveLabel = nextActive?.displayLabel() ?: "",
+        ).apply {
+            onRemove = { removeEntryOnly(entry) }
+            onMerge = { mergeIntoActive(entry) }
+            onExport = { exportThenRemove(entry) }
+        }.show(parentFragmentManager, "remove_location")
     }
 
     /** Drops the entry and its grant, leaving the folder and its data alone. */
@@ -1284,12 +1514,16 @@ class SettingsFragment : Fragment() {
     }
 
     /**
-     * Keeps the folder the operator just picked.
+     * True while the operator is putting back locations the list lost.
      *
-     * The SAF grant is persisted first: without it the entry would resolve to a
-     * directory the process cannot open after a restart. A dismissed picker
-     * (null uri) adds nothing and leaves the previous row list untouched.
+     * The picker cannot tell "I want to use this folder" from "put this row
+     * back" - both arrive as a tree URI. This flag is what keeps the default
+     * (`activate = true`) meaning "the operator picks, the gateway follows" on
+     * every ordinary tap, while restoring a saved row leaves the entry the
+     * gateway is already using exactly where it was.
      */
+    private var restoringLocations = false
+
     private fun onDataDirPicked(uri: Uri?) {
         if (uri == null) return
         val kept = runCatching {
@@ -1307,13 +1541,27 @@ class SettingsFragment : Fragment() {
             label = treeId,
             path = uri.toString(),
             isContentUri = true,
+            // A restored row must not steal the active mark: the operator is
+            // putting back what the list lost, and the gateway stays pointed
+            // at the folder it is already using until they choose otherwise.
+            activate = !restoringLocations,
         )
         buildDataDirRows()
-        dataDirStatus.text = getString(R.string.data_dir_switched, entry.displayLabel())
+        if (restoringLocations) {
+            dataDirStatus.text =
+                getString(R.string.data_dir_location_restored, entry.displayLabel())
+        } else {
+            dataDirStatus.text = getString(R.string.data_dir_switched, entry.displayLabel())
+        }
         Toast.makeText(
             requireContext(),
-            getString(R.string.data_dir_switched, entry.displayLabel()),
+            if (restoringLocations) {
+                getString(R.string.data_dir_location_restored, entry.displayLabel())
+            } else {
+                getString(R.string.data_dir_switched, entry.displayLabel())
+            },
             Toast.LENGTH_SHORT,
         ).show()
+        restoringLocations = false
     }
 }

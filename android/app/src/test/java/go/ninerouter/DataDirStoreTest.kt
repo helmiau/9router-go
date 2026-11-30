@@ -1,5 +1,7 @@
 package go.ninerouter.app
 
+import android.content.Context
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -121,6 +123,135 @@ class DataDirStoreTest {
 
         assertTrue(store.entries().isEmpty())
         assertEquals(null, store.active())
+    }
+
+    @Test
+    fun `an entry added without activation leaves the active one alone`() {
+        val store = store()
+        val active = store.add(label = "running", path = "/tmp/running", isContentUri = false)
+
+        val restored = store.add(
+            label = "restored",
+            path = "/tmp/restored",
+            isContentUri = false,
+            activate = false,
+        )
+
+        // The whole point of the flag: putting a row back must not re-point the
+        // gateway. Exactly one active is kept, and it is the one that was
+        // already active before the row arrived.
+        assertFalse("a restored row must not be active", restored.active)
+        assertEquals(active.id, store.active()?.id)
+        assertEquals("still exactly one active", 1, store.entries().count { it.active })
+    }
+
+    @Test
+    fun `adding without activation still writes the row`() {
+        val store = store()
+        store.add(label = "running", path = "/tmp/running", isContentUri = false)
+
+        val restored = store.add(
+            label = "restored",
+            path = "/tmp/restored",
+            isContentUri = false,
+            activate = false,
+        )
+
+        // A row the operator cannot see is not restored. The flag changes who is
+        // active, never whether the entry exists.
+        assertTrue(store.entries().any { it.id == restored.id })
+        assertEquals(2, store.entries().size)
+    }
+
+    @Test
+    fun `re-picking a listed folder without activation keeps the active mark`() {
+        val store = store()
+        val active = store.add(label = "running", path = "/tmp/running", isContentUri = false)
+        val other = store.add(label = "other", path = "/tmp/other", isContentUri = false)
+        assertEquals(other.id, store.active()?.id)
+
+        val rePicked = store.add(
+            label = "running",
+            path = "/tmp/running",
+            isContentUri = false,
+            activate = false,
+        )
+
+        // An already-listed path is re-read, not duplicated - and with the flag
+        // off it must not take the active mark off the row that holds it now.
+        assertEquals(2, store.entries().size)
+        assertFalse("the re-picked row must not become active", rePicked.active)
+        assertEquals(other.id, store.active()?.id)
+        assertTrue("the originally active row keeps its mark", store.entries().first { it.id == other.id }.active)
+    }
+
+    @Test
+    fun `selecting an entry stamps when it was used`() {
+        val store = store()
+        val added = store.add(label = "picked", path = "/tmp/picked", isContentUri = false)
+
+        store.setActive(added.id, now = 1_000L)
+
+        assertEquals(1_000L, store.active()?.lastUsedAt)
+    }
+
+    @Test
+    fun `selecting a different entry leaves the previous stamp where it was`() {
+        val store = store()
+        val first = store.add(label = "first", path = "/tmp/first", isContentUri = false)
+        store.setActive(first.id, now = 1_000L)
+        val second = store.add(label = "second", path = "/tmp/second", isContentUri = false)
+
+        store.setActive(second.id, now = 9_000L)
+
+        // The stamp belongs to the gesture, not to the row: a folder the operator
+        // left keeps the time they left it, which is what makes the ordering
+        // below the active row say anything.
+        val entries = store.entries()
+        assertEquals(1_000L, entries.first { it.id == first.id }.lastUsedAt)
+        assertEquals(9_000L, entries.first { it.id == second.id }.lastUsedAt)
+    }
+
+    @Test
+    fun `restoring a row does not stamp it as used`() {
+        val store = store()
+        val active = store.add(label = "running", path = "/tmp/running", isContentUri = false)
+        store.setActive(active.id, now = 5_000L)
+
+        val restored = store.add(
+            label = "back",
+            path = "/tmp/back",
+            isContentUri = false,
+            activate = false,
+        )
+
+        // 0, not "now": the entry has never been the active one, and claiming it
+        // was would put a never-used row above folders the operator really did
+        // switch between.
+        assertEquals(0L, restored.lastUsedAt)
+        assertEquals(5_000L, store.active()?.lastUsedAt)
+    }
+
+    @Test
+    fun `an entry saved without the stamp reads back as unused`() {
+        // Write the shape an older build wrote - no "lastUsedAt" key at all -
+        // into the same SharedPreferences file the store opens, then read it back
+        // through the store. `optLong` reports 0, so the row survives instead of
+        // being dropped for a missing field.
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("data_dir_store", Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "entries",
+                """[{"id":"old-1","label":"Documents","path":"/tmp/old","contentUri":false,"active":false}]""",
+            )
+            .commit()
+
+        val entries = DataDirStore(context).entries()
+
+        assertEquals(1, entries.size)
+        assertEquals("Documents", entries.single().label)
+        assertEquals(0L, entries.single().lastUsedAt)
     }
 
     @Test
