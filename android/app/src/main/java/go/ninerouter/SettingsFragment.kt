@@ -89,6 +89,20 @@ class SettingsFragment : Fragment() {
     private lateinit var batteryExemptButton: Button
     private lateinit var permissionFlow: PermissionFlow
 
+    /**
+     * The bind address & port card that moved here from Home.
+     *
+     * [validate], [refreshValidation] and [save] travel with it; the in-flight
+     * "restarting" painting they used to trigger on Home does not, because that
+     * belongs to Home's status hero and its poller - this screen writes the
+     * address and restarts the gateway, and Home repaints from its own loop.
+     */
+    private lateinit var saveButton: Button
+    private lateinit var lanSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
+    private lateinit var validationText: TextView
+    private lateinit var bindPortPill: TextView
+
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
 
@@ -211,6 +225,28 @@ class SettingsFragment : Fragment() {
         }
         batteryExemptButton.setOnClickListener { requestBatteryExemption() }
         refreshBatteryExemption()
+        saveButton = view.findViewById(R.id.button_save)
+        lanSwitch = view.findViewById(R.id.switch_lan)
+        portInput = view.findViewById(R.id.input_port)
+        validationText = view.findViewById(R.id.validation_text)
+        bindPortPill = view.findViewById(R.id.bind_port_pill)
+        // The stored host collapses to the switch's two states: anything that
+        // is not loopback was a wildcard bind, which is what the switch means.
+        lanSwitch.isChecked = GatewayConfig(requireContext()).host != GatewayConfig.DEFAULT_HOST
+        portInput.setText(GatewayConfig(requireContext()).portOrDefault().toString())
+        bindPortPill.text = GatewayConfig(requireContext()).portOrDefault().toString()
+        val bindWatcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = refreshValidation()
+        }
+        lanSwitch.setOnCheckedChangeListener { _, _ -> refreshValidation() }
+        portInput.addTextChangedListener(bindWatcher)
+        // The address is written straight to the config rather than through a
+        // dialog, because the change is not destructive: the gateway keeps
+        // serving on the old port until it is restarted, and the toast says so.
+        saveButton.setOnClickListener { save() }
+        refreshValidation()
         config = GatewayConfig(requireContext())
         updateConfig = UpdateConfig(requireContext())
 
@@ -402,6 +438,72 @@ class SettingsFragment : Fragment() {
         )
         host.addView(dashboardSettings.view)
         dashboardSettings.start()
+    }
+
+    /**
+     * Writes the address the operator typed, and restarts the gateway when it
+     * is already running.
+     *
+     * The restart is the point of the button: a host or port change only takes
+     * effect on the next boot, so writing one while the gateway runs would
+     * leave the dashboard answering on the old address with no sign that
+     * anything had been written. Restarting is what the operator asked for by
+     * pressing Set after editing a field.
+     *
+     * Home paints the in-flight state, not this screen: the restart is a
+     * background stop-then-start and the "restarting" row belongs to the status
+     * hero and its poller, which follow the gateway wherever it was started
+     * from.
+     */
+    private fun save() {
+        val problem = validate()
+        if (problem != null) {
+            Toast.makeText(requireContext(), problem, Toast.LENGTH_LONG).show()
+            return
+        }
+        val wasRunning = GatewayService.isRunning()
+        val config = GatewayConfig(requireContext())
+        config.host = if (lanSwitch.isChecked) GatewayConfig.LAN_HOST else GatewayConfig.DEFAULT_HOST
+        config.port = portInput.text.toString().trim()
+        if (wasRunning) GatewayService.restart(requireContext())
+        Toast.makeText(
+            requireContext(),
+            if (wasRunning) getString(R.string.bind_set_restarting) else getString(R.string.bind_address_set),
+            Toast.LENGTH_SHORT,
+        ).show()
+        bindPortPill.text = config.portOrDefault().toString()
+        refreshValidation()
+    }
+
+    /**
+     * Returns a message describing why the current values cannot be used, or
+     * null when they can. Kept in one place so the live check and the save
+     * check cannot disagree.
+     */
+    private fun validate(): String? {
+        val port = portInput.text.toString().trim()
+        if (port.isNotEmpty()) {
+            val parsed = port.toIntOrNull()
+                ?: return "Port must be a number."
+            if (parsed !in 1024..65535) {
+                return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
+            }
+        }
+        // No host check: the switch has two valid values and neither can be
+        // empty or malformed, which is the whole reason it replaced the field.
+        return null
+    }
+
+    private fun refreshValidation() {
+        val problem = validate()
+        validationText.visibility = if (problem == null) View.GONE else View.VISIBLE
+        validationText.text = problem ?: ""
+        // The Set button is always present: it is the only way to apply a
+        // changed host or port, and hiding it until the fields differ left the
+        // card with no affordance the first time the operator read it. It goes
+        // inert only while the values are invalid, where a tap could not be
+        // acted on.
+        saveButton.isEnabled = problem == null
     }
 
     override fun onResume() {

@@ -53,12 +53,7 @@ class HomeFragment : Fragment() {
     private lateinit var statusText: TextView
     private lateinit var runButton: Button
     private lateinit var stopButton: Button
-    private lateinit var saveButton: Button
-    private lateinit var lanSwitch: com.google.android.material.materialswitch.MaterialSwitch
-    private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
-    private lateinit var validationText: TextView
     private lateinit var statusUptime: TextView
-    private lateinit var bindPortPill: TextView
     private lateinit var addressCount: TextView
     /**
      * The host-telemetry reader, and the views it paints.
@@ -111,12 +106,7 @@ class HomeFragment : Fragment() {
         statusText = view.findViewById(R.id.status_text)
         runButton = view.findViewById(R.id.button_run)
         stopButton = view.findViewById(R.id.button_stop)
-        saveButton = view.findViewById(R.id.button_save)
-        lanSwitch = view.findViewById(R.id.switch_lan)
-        portInput = view.findViewById(R.id.input_port)
-        validationText = view.findViewById(R.id.validation_text)
         statusUptime = view.findViewById(R.id.status_uptime)
-        bindPortPill = view.findViewById(R.id.bind_port_pill)
         addressCount = view.findViewById(R.id.address_count)
         // Run and Stop mirror the status card above them, so the operator never
         // reads "running" next to a Run button that says otherwise. One button
@@ -124,8 +114,7 @@ class HomeFragment : Fragment() {
         // it is up. The label is what tells the two apart, which means the
         // click has to read the same status the label was drawn from rather
         // than assume - a stale label would stop the gateway when the operator
-        // read Restart, and restart is also the gesture that applies an edited
-        // host or port.
+        // read Restart.
         runButton.setOnClickListener {
             if (GatewayService.isRunning()) {
                 GatewayService.restart(requireContext())
@@ -136,21 +125,6 @@ class HomeFragment : Fragment() {
         stopButton.setOnClickListener {
             GatewayService.stop(requireContext())
         }
-        // The address is written straight to the config rather than through a
-        // dialog, because the change is not destructive: the gateway keeps
-        // serving on the old port until it is restarted, and the toast says so.
-        saveButton.setOnClickListener { save() }
-        // The stored host collapses to the switch's two states: anything that
-        // is not loopback was a wildcard bind, which is what the switch means.
-        lanSwitch.isChecked = GatewayConfig(requireContext()).host != GatewayConfig.DEFAULT_HOST
-        portInput.setText(GatewayConfig(requireContext()).portOrDefault().toString())
-        val watcher = object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) = refreshValidation()
-        }
-        lanSwitch.setOnCheckedChangeListener { _, _ -> refreshValidation() }
-        portInput.addTextChangedListener(watcher)
         addressList = view.findViewById(R.id.address_list)
         telemetryList = view.findViewById(R.id.telemetry_list)
         // Telemetry is posted back to the main thread because it is read on
@@ -480,7 +454,6 @@ class HomeFragment : Fragment() {
         super.onResume()
         startPoller()
         refreshStatus()
-        refreshValidation()
         // Re-read on every resume: the connector can be started or stopped from
         // the dashboard, and an address that was published while this screen
         // was in the background is the one thing here that must not be stale.
@@ -524,167 +497,10 @@ class HomeFragment : Fragment() {
      * resume, so the screen is correct before the first tick rather than after
      * it.
      */
-    /**
-     * True between pressing Set and the restarted gateway answering.
-     *
-     * The status card is drawn from [GatewayService.isRunning], which is still
-     * true for the OLD child until the stop finishes - so a poll landing in
-     * that window painted "Gateway running" over the restart and the operator
-     * read a Set that appeared to do nothing while the screen was actually
-     * about to go down.
-     */
-    private var savingAddress = false
-
-    /** When the address save began, so its UI can time out rather than hang. */
-    private var savingSince = 0L
-
-    /**
-     * Paints the address card and the status card for an in-flight save, and
-     * clears itself once the gateway answers on the new address.
-     */
-    private fun applySavingState() {
-        if (!savingAddress) return
-        savingSince = SystemClock.elapsedRealtime()
-        statusText.text = getString(R.string.gateway_restarting)
-        // The pill holds a port, not a sentence: an "applying the new address"
-        // line in 12sp mono would wrap and push the heading row apart mid-
-        // restart, and the hero card already carries the in-flight state. The
-        // value written here is the port just saved, so the pill shows where
-        // the gateway is going rather than where it has been.
-        bindPortPill.text = GatewayConfig(requireContext()).portOrDefault().toString()
-        statusUptime.text = ""
-        runButton.isEnabled = false
-        stopButton.isEnabled = false
-        saveButton.isEnabled = false
-        // Poll for the new child rather than trusting a fixed delay: the
-        // restart's own duration is the stop budget, which is bounded but not
-        // fixed, and a timer that is too short would declare success over a
-        // gateway still coming up.
-        view?.postDelayed({ finishSavingWhenReady() }, SAVE_POLL_INTERVAL_MS)
-    }
-
-    /**
-     * Ends the saving state once the gateway answers, or after the budget.
-     *
-     * The readiness check is a real dial, not [GatewayService.isRunning]: the
-     * child exists as soon as it is spawned, which is before it has bound the
-     * port - so "running" alone would clear the loading state on a gateway
-     * whose dashboard still refuses connections.
-     */
-    private fun finishSavingWhenReady() {
-        if (!savingAddress) return
-        val waited = SystemClock.elapsedRealtime() - savingSince
-        if (portAnswers() || waited > SAVE_TIMEOUT_MS) {
-            savingAddress = false
-            val v = view ?: return
-            v.removeCallbacks(null)
-            saveButton.isEnabled = true
-            // The gateway answers on a port the client did not know when the
-            // section was built. ApiClient resolves its base per call, so this
-            // refresh reaches the NEW gateway: without it the tunnel card kept
-            // the "off" it read while the old child was shutting down, and the
-            // connector was demonstrably connected on the new port.
-            refreshStatus()
-            loadSystemStats()
-            reachability.refresh(autoStart = false)
-            return
-        }
-        view?.postDelayed({ finishSavingWhenReady() }, SAVE_POLL_INTERVAL_MS)
-    }
-
-    /** Whether the configured address accepts a connection right now. */
-    private fun portAnswers(): Boolean {
-        val config = GatewayConfig(requireContext())
-        return try {
-            java.net.Socket().use { socket ->
-                socket.connect(
-                    java.net.InetSocketAddress(GatewayConfig.DEFAULT_HOST, config.portOrDefault()),
-                    SAVE_PROBE_TIMEOUT_MS,
-                )
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
     private fun refreshStatus() {
-        // A poll that lands mid-save must not paint over the restart: the old
-        // child is still alive for part of it, so isRunning() says "up" about a
-        // gateway that is being replaced.
-        if (savingAddress) return
         applyStatus(GatewayService.isRunning())
     }
-    /**
-     * Writes the address the operator typed, and restarts the gateway when it
-     * is already running.
-     *
-     * The restart is the point of the button: a host or port change only takes
-     * effect on the next boot, so writing one while the gateway runs would
-     * leave the dashboard answering on the old address with no sign that
-     * anything had been written. Restarting is what the operator asked for by
-     * pressing Set after editing a field.
-     */
-    private fun save() {
-        val problem = validate()
-        if (problem != null) {
-            Toast.makeText(requireContext(), problem, Toast.LENGTH_LONG).show()
-            return
-        }
-        val wasRunning = GatewayService.isRunning()
-        val config = GatewayConfig(requireContext())
-        config.host = if (lanSwitch.isChecked) GatewayConfig.LAN_HOST else GatewayConfig.DEFAULT_HOST
-        config.port = portInput.text.toString().trim()
-        if (wasRunning) {
-            // Restart is what applies the new address; without it the write is
-            // invisible until some later boot, which reads as a dead Set.
-            GatewayService.restart(requireContext())
-            // The restart is a background stop-then-start, so this screen has
-            // to say the work is happening rather than look identical to a Set
-            // that did nothing. Both tunnels reconnect with the gateway, and on
-            // a slow stop that is several seconds of apparently frozen UI.
-            // savingAddress is what keeps the poll from repainting "Gateway
-            // running" from the OLD child while the new one is still booting.
-            savingAddress = true
-            applySavingState()
-        }
-        Toast.makeText(
-            requireContext(),
-            if (wasRunning) getString(R.string.bind_set_restarting) else getString(R.string.bind_address_set),
-            Toast.LENGTH_SHORT,
-        ).show()
-        refreshValidation()
-        refreshStatus()
-    }
-    /**
-     * Returns a message describing why the current values cannot be used, or
-     * null when they can. Kept in one place so the live check and the save
-     * check cannot disagree.
-     */
-    private fun validate(): String? {
-        val port = portInput.text.toString().trim()
-        if (port.isNotEmpty()) {
-            val parsed = port.toIntOrNull()
-                ?: return "Port must be a number."
-            if (parsed !in 1024..65535) {
-                return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
-            }
-        }
-        // No host check: the switch has two valid values and neither can be
-        // empty or malformed, which is the whole reason it replaced the field.
-        return null
-    }
-    private fun refreshValidation() {
-        val problem = validate()
-        validationText.visibility = if (problem == null) View.GONE else View.VISIBLE
-        validationText.text = problem ?: ""
-        // The Set button is always present: it is the only way to apply a
-        // changed host or port, and hiding it until the fields differ left the
-        // card with no affordance the first time the operator read it. It goes
-        // inert only while the values are invalid, where a tap could not be
-        // acted on.
-        saveButton.isEnabled = problem == null
-    }
+
     private fun applyStatus(alive: Boolean) {
         // The System rows come from the gateway over HTTP, so they can only be
         // read once it is listening. onViewCreated runs earlier than that on a
@@ -736,15 +552,6 @@ class HomeFragment : Fragment() {
         runButton.isEnabled = true
         stopButton.isEnabled = alive
         val config = GatewayConfig(requireContext())
-        // The port alone, on the heading line where the card is labelled
-        // "Bind address & port": the host half is already carried by the
-        // "Reachable on this network" switch below it, and printing
-        // "0.0.0.0:20130" under the heading repeated a value the switch states.
-        // The old line also used dashboardUrl(), which rewrites a wildcard bind
-        // to 127.0.0.1 - correct for the addresses card, wrong for a line
-        // labelled "Bind address", where reading 127.0.0.1 while the gateway
-        // listens on 0.0.0.0 reads as "the switch did nothing".
-        bindPortPill.text = config.portOrDefault().toString()
         // The hero card's uptime line. The start time is the service's, not
         // this screen's: the gateway outlives the fragment, and a screen that
         // began counting when it opened would show a long-running gateway as

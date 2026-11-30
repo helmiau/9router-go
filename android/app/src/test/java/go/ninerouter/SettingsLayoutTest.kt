@@ -52,27 +52,92 @@ class SettingsLayoutTest {
 
 
     /**
-     * The address lives on Home, not here.
+     * The bind card lives here now, and Home no longer carries it.
      *
-     * These are absence assertions rather than presence ones: the operator
-     * reaches for the host and port when the dashboard will not load, and that
-     * is the Home screen. A layout that still carries them here is a second
-     * place to look for the same setting, which is the drift this pins.
+     * "What should the gateway listen on" is a setting, so the host/port pair,
+     * its Set button and the inline validation answer belong on this screen.
+     * What it *produces* - the addresses an operator can reach - stays on Home,
+     * where the status question is answered.
+     *
+     * The run/stop pair is asserted absent: those two act on live state and
+     * belong next to the status they change.
      */
     @Test
-    fun `settings no longer carries the address or the run stop pair`() {
+    fun `settings carries the bind card and never the run stop pair`() {
         val view = android.view.LayoutInflater.from(themedContext())
             .inflate(R.layout.fragment_settings, null)
-        // The retired free-text host has no id left to assert against; the
-        // port, and the run/stop pair, are what this screen must not carry.
-        assert(view.findViewById<EditText>(R.id.input_port) == null) {
-            "the port field belongs on Home"
+        assert(view.findViewById<EditText>(R.id.input_port) != null) {
+            "the port field belongs on Settings"
+        }
+        assert(view.findViewById<Button>(R.id.button_save) != null) {
+            "the Set button belongs on Settings with the card it submits"
+        }
+        assert(view.findViewById<android.widget.TextView>(R.id.validation_text) != null) {
+            "the inline validation belongs beside the fields it answers"
+        }
+        assert(view.findViewById<android.widget.TextView>(R.id.bind_port_pill) != null) {
+            "the port pill belongs on the bind card's heading row"
+        }
+        assert(
+            view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(
+                R.id.switch_lan,
+            ) != null,
+        ) {
+            "the local-network switch belongs on the bind card"
         }
         assert(view.findViewById<Button>(R.id.button_run) == null) {
             "run belongs on Home, next to the status it acts on"
         }
         assert(view.findViewById<Button>(R.id.button_stop) == null) {
             "stop belongs on Home, next to the status it acts on"
+        }
+    }
+
+    /**
+     * The bind card's own order, pinned on the screen that now owns it.
+     *
+     * The heading and the port beside it, then the fields, then the row that
+     * answers them, then the Set button. The card is always open - there is no
+     * header row to tap.
+     */
+    @Test
+    fun `the bind card reads heading then fields then submit`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null) as android.widget.FrameLayout
+        // FrameLayout -> LinearLayout -> ScrollView -> settings_container. Home
+        // reaches its column one level sooner because its root is the column's
+        // direct parent; here the host's frame and the scroll wrap sit in front.
+        val column = (
+            ((root.getChildAt(0) as LinearLayout).getChildAt(0) as android.widget.ScrollView)
+                .getChildAt(0) as LinearLayout
+            )
+        // Cast, not `firstOrNull` on a bare List<View>: the walk below reads
+        // childCount and getChildAt, which a View does not carry.
+        val bindCard = (0 until column.childCount)
+            .map { column.getChildAt(it) }
+            .firstOrNull { it.id == R.id.bind_card } as? LinearLayout
+        checkNotNull(bindCard) { "the bind card is missing from the settings layout" }
+        val bindOrder = (0 until bindCard.childCount).map { bindCard.getChildAt(it).id }
+        check(bindOrder.indexOf(R.id.bind_port_pill) < bindOrder.indexOf(R.id.bind_fields)) {
+            "the fields sit below the heading row"
+        }
+        check(bindOrder.indexOf(R.id.bind_fields) < bindOrder.indexOf(R.id.button_save)) {
+            "the Set button sits below the fields it submits"
+        }
+        val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
+        check(fields.findViewById<View>(R.id.switch_lan) != null) {
+            "the local-network switch is missing from the bind card"
+        }
+        check(fields.findViewById<View>(R.id.input_port) != null) {
+            "the port field is missing from the bind card"
+        }
+        check(fields.visibility == View.VISIBLE) {
+            "the bind fields are collapsed; the card is meant to be always open"
+        }
+        val setButton = bindCard.findViewById<Button>(R.id.button_save)
+        checkNotNull(setButton) { "the Set button is missing from the bind card" }
+        check(setButton.visibility == View.VISIBLE) {
+            "the Set button is hidden; it is the card's only action"
         }
     }
 }

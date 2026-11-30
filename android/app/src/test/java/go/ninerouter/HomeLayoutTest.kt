@@ -88,14 +88,14 @@ class HomeLayoutTest {
      * connectors come after both.
      *
      * The status hero answers "is it up?", then the verbs act on it, then the
-     * addresses and the publishing controls follow: an operator reads what is
-     * running, changes it, and only then walks into publishing. Asserted by
-     * position in the inflated tree because that is the claim - the views
-     * existing says nothing about the order the operator meets them in.
+     * addresses this bind produced, then the publishing controls: an operator
+     * reads what is running, acts on it, and only then walks into publishing.
+     * Asserted by position in the inflated tree because that is the claim - the
+     * views existing says nothing about the order the operator meets them in.
      *
-     * The bind card sits inside the address card's column position, below it:
-     * the address in use is what the operator reads, and the two fields only
-     * need to be visible when they are changing it.
+     * The bind card is not among them any more: "what should the gateway listen
+     * on" is a setting and lives on Settings, next to the test that guards its
+     * order. What stays here is what it produces.
      */
     @Test
     fun `status and verbs sit above the addresses, which sit above the connectors`() {
@@ -107,13 +107,16 @@ class HomeLayoutTest {
         val order = (0 until column.childCount).map { column.getChildAt(it).id }
         val hero = order.indexOf(R.id.hero_card)
         val addresses = order.indexOf(R.id.address_card)
-        val bind = order.indexOf(R.id.bind_card)
         val reachability = order.indexOf(R.id.reachability)
-        listOf(hero, addresses, bind, reachability)
+        listOf(hero, addresses, reachability)
             .forEach { check(it >= 0) { "card missing from the home layout" } }
+        check(!order.contains(R.id.bind_card)) {
+            "the bind card is still on Home; it belongs on Settings"
+        }
         check(hero in 0 until addresses) { "the status card is below the addresses" }
-        check(addresses in 0 until bind) { "the address card is below the bind card" }
-        check(bind in 0 until reachability) { "the bind card is below the connectors" }
+        check(addresses in 0 until reachability) {
+            "the addresses are below the connectors"
+        }
         // Inside the hero: both verb buttons are present, Run before Stop, and the
         // copy affordance that used to sit between the status and the verbs is
         // gone - the operator copies an address from the address card below,
@@ -126,40 +129,6 @@ class HomeLayoutTest {
         }
         check(runPosition < stopPosition) {
             "Run sits above the Stop it is paired with"
-        }
-        // The bind card's own order: the heading and the port beside it, then the
-        // fields, then the row that answers them, then the Set button. The card
-        // is always open - there is no header row to tap.
-        val bindCard = column.getChildAt(bind) as LinearLayout
-        val bindOrder = (0 until bindCard.childCount).map { bindCard.getChildAt(it).id }
-        check(bindOrder.indexOf(R.id.bind_port_pill) < bindOrder.indexOf(R.id.bind_fields)) {
-            "the fields sit below the heading row"
-        }
-        check(bindCard.findViewById<View>(R.id.bind_port_pill) != null) {
-            "the port pill is missing from the bind card"
-        }
-        val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
-        // The free-text host is gone. Binding to the local network is the
-        // `switch_lan` toggle on this card, and the two-option host group lives
-        // on Settings with the rest of the network section. The old assertion
-        // named `input_host`, an id that had been deleted, so the unit-test
-        // source set stopped compiling.
-        check(fields.findViewById<View>(R.id.switch_lan) != null) {
-            "the local-network switch is missing from the bind card"
-        }
-        check(fields.findViewById<View>(R.id.input_port) != null) {
-            "the port field is missing from the bind card"
-        }
-        check(fields.visibility == View.VISIBLE) {
-            "the bind fields are collapsed; the card is meant to be always open"
-        }
-        check(bindOrder.indexOf(R.id.bind_fields) < bindOrder.indexOf(R.id.button_save)) {
-            "the Set button sits above the fields it submits"
-        }
-        val setButton = bindCard.findViewById<Button>(R.id.button_save)
-        checkNotNull(setButton) { "the Set button is missing from the bind card" }
-        check(setButton.visibility == View.VISIBLE) {
-            "the Set button is hidden; it is the card's only action"
         }
     }
     /**
@@ -181,13 +150,6 @@ class HomeLayoutTest {
         }
         check(runButton.minimumHeight >= 48) {
             "Run is ${runButton.minimumHeight}px tall; a tap misses it"
-        }
-        val setButton = view.findViewById<Button>(R.id.button_save)
-        check(setButton.isClickable) {
-            "the Set button does not answer a tap"
-        }
-        check(setButton.minimumHeight >= 48) {
-            "Set is ${setButton.minimumHeight}px tall; a tap misses it"
         }
     }
 }

@@ -137,17 +137,136 @@
                         android:text="@string/battery_exempt_action" />
                 </LinearLayout>
 
-                <!-- Database location. The second card on this screen, after the
-                     startup switches: it is the one setting whose value decides
-                     where every other setting lives. The gateway's SQLite file,
-                     its log and its token files all sit in this directory, and
-                     an operator moving a database needs to know which folder
-                     they are about to move before they change the password that
-                     guards it. Rows are built by
-                     SettingsFragment.buildDataDirRows() and added into
-                     data_dir_list; a location is never replaced silently, so the
-                     operator can see and switch back to the one they used
-                     before. -->
+                <!--
+                     Bind address & port. The host and port pair share one row
+                     (60/40, per the design system's input-field spec) because
+                     they are one value on the wire, and stacking them would
+                     suggest they are independent settings. The Set button is
+                     always present rather than appearing on a dirty edit: it
+                     restarts the gateway so the new address takes effect.
+
+                     The card stays always-open on this screen too: the two
+                     fields are the one thing an operator changes, and a
+                     collapsed card would hide them behind a tap that reads as
+                     a summary rather than a control.
+
+                     The addresses this bind produces are still shown on Home,
+                     in its Addresses card. That card is the answer to "where can
+                     I reach the gateway"; this one is the answer to "what should
+                     it listen on", which is a setting.
+                  -->
+                <LinearLayout
+                    android:id="@+id/bind_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/bind_heading"
+                            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                        <TextView
+                            android:id="@+id/bind_port_pill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_chip_mono"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:textAppearance="?attr/textAppearanceMonoSmall" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/bind_fields"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical">
+
+                        <!--
+                          A switch, not a free-text host. There are exactly two
+                          addresses with different meaning here - loopback (this
+                          device only) and 0.0.0.0 (the local network too) - and a
+                          text field accepted anything, including a typo that
+                          failed to bind or an interface address that silently
+                          stopped working when Wi-Fi changed. The trade-off the
+                          switch names is the real one: a wildcard bind serves the
+                          dashboard to every device on the network, so the password
+                          is the only thing guarding it.
+                        -->
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switch_lan"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/bind_lan_label"
+                            android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="0dp"
+                            android:text="@string/bind_lan_hint"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?android:attr/textColorSecondary" />
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:hint="@string/field_port"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/input_port"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="number" />
+                        </com.google.android.material.textfield.TextInputLayout>
+                    </LinearLayout>
+
+                    <!--
+                      Inline validation, directly under the fields it answers, per
+                      the design system's input spec.
+                    -->
+                    <TextView
+                        android:id="@+id/validation_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorError"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/button_save"
+                        style="@style/Widget.App.Button.Compact"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/action_set_address" />
+                </LinearLayout>
+
+                <!-- Database location. The card whose value decides where every
+                     other setting lives. The gateway's SQLite file, its log and
+                     its token files all sit in this directory, and an operator
+                     moving a database needs to know which folder they are about
+                     to move before they change the password that guards it. Rows
+                     are built by SettingsFragment.buildDataDirRows() and added
+                     into data_dir_list; a location is never replaced silently,
+                     so the operator can see and switch back to the one they
+                     used before. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
