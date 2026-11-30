@@ -103,13 +103,6 @@ class SettingsLayoutTest {
         assert(view.findViewById<android.widget.TextView>(R.id.bind_port_pill) != null) {
             "the port pill belongs on the bind card's heading row"
         }
-        assert(
-            view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(
-                R.id.switch_lan,
-            ) != null,
-        ) {
-            "the local-network switch belongs on the bind card"
-        }
         assert(view.findViewById<Button>(R.id.button_run) == null) {
             "run belongs on Home, next to the status it acts on"
         }
@@ -150,11 +143,16 @@ class SettingsLayoutTest {
             "the Set button sits below the fields it submits"
         }
         val fields = bindCard.findViewById<LinearLayout>(R.id.bind_fields)
-        check(fields.findViewById<View>(R.id.switch_lan) != null) {
-            "the local-network switch is missing from the bind card"
-        }
         check(fields.findViewById<View>(R.id.input_port) != null) {
             "the port field is missing from the bind card"
+        }
+        // The host switch is gone: this card writes the port and only the port.
+        // Looked up by name rather than through R.id because the id no longer
+        // exists in any layout, so R.id.switch_lan does not compile - and an
+        // absent constant is itself the strongest form of this assertion.
+        val lanSwitchId = bindCard.resources.getIdentifier("switch_lan", "id", bindCard.context.packageName)
+        check(lanSwitchId == 0 || bindCard.findViewById<View>(lanSwitchId) == null) {
+            "the bind card still carries a host switch; it is port only"
         }
         check(fields.visibility == View.VISIBLE) {
             "the bind fields are collapsed; the card is meant to be always open"
@@ -164,5 +162,158 @@ class SettingsLayoutTest {
         check(setButton.visibility == View.VISIBLE) {
             "the Set button is hidden; it is the card's only action"
         }
+    }
+
+    /**
+     * The screen reads password, then how it runs, then how it is reached,
+     * then how it looks, and last where it keeps its data.
+     *
+     * The order is the claim, not the cards' existence. The password card
+     * answers the question that stops an operator outright, so it leads.
+     * Keep-running and bind follow: "why is it down" and "why can nothing
+     * reach it". The tunnels extend the bind card. Updates and appearance are
+     * read more often than a database move, so they sit above it, and the
+     * database card is last because changing it is the one act here that can
+     * strand the operator's data.
+     *
+     * Asserted against the whole column's depth-first order, because most of
+     * these ids sit inside their card rather than being one of the column's
+     * direct children, and a depth-first position is what an operator's eye
+     * actually walks.
+     */
+    @Test
+    fun `the cards read database then bind then tunnels then running then display then password then updates`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null) as android.widget.FrameLayout
+        val column = (
+            ((root.getChildAt(0) as LinearLayout).getChildAt(0) as android.widget.ScrollView)
+                .getChildAt(0) as LinearLayout
+            )
+        val database = positionOf(column, R.id.data_dir_list)
+        val bind = positionOf(column, R.id.bind_card)
+        val tunnels = positionOf(column, R.id.reachability)
+        val keepRunning = positionOf(column, R.id.switch_start_on_open)
+        val appearance = positionOf(column, R.id.input_theme)
+        val display = positionOf(column, R.id.switch_advanced_settings)
+        val password = positionOf(column, R.id.switch_auto_login)
+        val updates = positionOf(column, R.id.button_check_update)
+        listOf(database, bind, tunnels, keepRunning, appearance, display, password, updates)
+            .forEach { check(it >= 0) { "a card is missing from the settings layout" } }
+        check(database in 0 until bind) {
+            "the database card sits below the bind card it feeds"
+        }
+        check(bind in 0 until tunnels) { "bind sits below the tunnels it produces" }
+        check(tunnels in 0 until keepRunning) {
+            "the tunnels sit below the card that keeps the gateway running"
+        }
+        check(keepRunning in 0 until appearance) {
+            "keep-running sits below the display cards"
+        }
+        check(appearance in 0 until display) {
+            "the theme dropdown sits below the dashboard display row"
+        }
+        check(display in 0 until password) {
+            "the display row sits below the password card"
+        }
+        check(password in 0 until updates) { "password sits below the update card" }
+    }
+
+    /**
+     * The dashboard display preference is a card of its own below the appearance
+     * card, not a row inside it and not a nested card.
+     *
+     * Both shapes were shipped and both were wrong in the same direction: a row
+     * inside the appearance card put a dashboard-side preference beside the
+     * app's theme, and a nested card inside it added a second heading to a card
+     * that already had one. Asserted against the column's direct children, so
+     * the display switch must sit in a card that is a sibling of the appearance
+     * card, and that card must carry exactly one heading of its own.
+     */
+    @Test
+    fun `the dashboard display card is a sibling of the appearance card`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null) as android.widget.FrameLayout
+        val column = (
+            ((root.getChildAt(0) as LinearLayout).getChildAt(0) as android.widget.ScrollView)
+                .getChildAt(0) as LinearLayout
+            )
+        val cards = (0 until column.childCount).map { column.getChildAt(it) }
+        val appearanceCard = cards.firstOrNull { it.findViewById<View>(R.id.input_theme) != null } as? LinearLayout
+        checkNotNull(appearanceCard) { "the appearance card is missing from the settings layout" }
+        val displayCard = cards.firstOrNull {
+            it.findViewById<View>(R.id.switch_advanced_settings) != null
+        } as? LinearLayout
+        checkNotNull(displayCard) { "the dashboard display card is missing from the settings layout" }
+        check(displayCard !== appearanceCard) {
+            "the display switch shares a card with the theme dropdown"
+        }
+        val pos = cards.indexOf(displayCard)
+        check(pos > cards.indexOf(appearanceCard)) {
+            "the display card sits above the appearance card"
+        }
+        // One heading per card: the appearance card names the theme row, and
+        // the display card names itself. Neither borrows the other's.
+        val context = themedContext()
+        fun headings(card: View) = (0 until (card as LinearLayout).childCount)
+            .map { card.getChildAt(it) }
+            .filterIsInstance<TextView>()
+            .map { it.text.toString() }
+        check(headings(appearanceCard).count { it == context.getString(R.string.section_appearance) } == 1) {
+            "the appearance card does not carry exactly one heading"
+        }
+        check(
+            headings(displayCard).any { it == context.getString(R.string.section_advanced_settings) },
+        ) {
+            "the display card does not carry its own heading"
+        }
+    }
+
+    /**
+     * Every card after the first carries the same gap above it.
+     *
+     * The gaps were not equal: keep-running had 0dp while its neighbours had
+     * 28dp, and the password card had 24dp, so the screen read as two columns
+     * of unrelated blocks rather than one list. Asserted from the inflated
+     * layout's margin params, because "they look close enough" is exactly the
+     * judgement that drifted.
+     */
+    @Test
+    fun `the cards after the first share one top gap`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_settings, null) as android.widget.FrameLayout
+        val column = (
+            ((root.getChildAt(0) as LinearLayout).getChildAt(0) as android.widget.ScrollView)
+                .getChildAt(0) as LinearLayout
+            )
+        // Cards, identified by the card background they draw - not by the
+        // comment blocks, the tunnel include, or the save bar's host, none of
+        // which are cards and must not constrain the gap they take.
+        val cards = (0 until column.childCount)
+            .map { column.getChildAt(it) }
+            .filter { it.background != null }
+        check(cards.size >= 7) { "expected the screen's cards, found ${cards.size}" }
+        // The first card has no card above it so it carries no gap; each of the
+        // rest must agree on one value.
+        val gaps = cards.drop(1).map { (it.layoutParams as LinearLayout.LayoutParams).topMargin }
+        check(gaps.distinct().size == 1) {
+            "the cards carry ${gaps.distinct().size} different top gaps (${gaps.distinct()}px)"
+        }
+    }
+
+    /** The depth-first index of the view carrying [id] inside [root], or -1. */
+    private fun positionOf(root: android.view.View, id: Int): Int {
+        var index = 0
+        fun walk(view: android.view.View): Int {
+            if (view.id == id) return index
+            index++
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val found = walk(view.getChildAt(i))
+                    if (found >= 0) return found
+                }
+            }
+            return -1
+        }
+        return walk(root)
     }
 }

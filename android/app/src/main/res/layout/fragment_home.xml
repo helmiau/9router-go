@@ -9,23 +9,29 @@
   The layout follows the Terracotta Operator design system
   (docs/stitch_document_analysis_engine/terracotta_operator/DESIGN.md), whose
   reference screen for this page is
-  docs/stitch_document_analysis_engine/gateway_home/screen.png. Order and
-  grouping are the design system's, not the older arrangement:
+  docs/stitch_document_analysis_engine/gateway_home/screen.png. The arrangement
+  below follows the same information-hierarchy rule the design system states -
+  the hero card and the endpoints card above the fold on a 360x800dp screen -
+  with one addition of this screen's own: a card that reports the settings
+  which decide what the other cards show.
 
     Status Hero Card   - state, endpoint, uptime, primary verbs
     Network Endpoints  - one row per address, mono value, copy affordance
-    Publishing & Tunnels
-    System Diagnostics - key/value rows, mono values
+    Active Configuration - the settings behind those endpoints and access
+    API Keys           - the credentials the gateway accepts
+    Host Diagnostics   - live process rows, then the gateway's own numbers
 
-  The bind address & port card used to sit between the endpoints card and this
-  screen's tunnels; it now lives on Settings, where "what should the gateway
-  listen on" belongs. What it listens *on* is still reported here, in Network
-  Endpoints.
+  The bind address & port card and the Publishing & Tunnels card used to sit
+  between the endpoints card and the diagnostics; both are settings, and they
+  live on Settings, where "what should the gateway listen on" and "which tunnel
+  shape to run" belong. What the gateway listens *on*, and the addresses a
+  connector publishes, are still reported here - the first in Network Endpoints,
+  the second right below it.
 
   The hero card leads because "is it up, and what do I do about it" is the
-  question this screen answers first; the design system's information-hierarchy
-  rule puts the hero card and the endpoints card above the fold on a 360x800dp
-  screen, which is why the diagnostics block sits last.
+  question this screen answers first, and the endpoints card is second because
+  "then where do I open it" is the next one. The diagnostics block sits last: it
+  is read after the operator already knows the gateway answers.
 
   Telemetry values - addresses, ports, byte counts, versions - are set in the
   mono type style, and labels in the sans scale. A proportional font on
@@ -189,52 +195,145 @@
 
 
             <!--
-              Publishing & Tunnels moved to Settings, with the rest of the
-              publishing controls: every field and button on that card is a
-              setting - which tunnel shape to run and what to run it with. The
-              addresses it produces are still listed in the Addresses card above,
-              read from the status the tunnel section publishes.
-            -->
-            <!--
-              Host Diagnostics - the numbers the dashboard has no route for.
-              RSS, CPU and PID are read from the child process this app
-              spawned (see TelemetrySection), so they are exact for the
-              process we own rather than inferred from a process list.
-              Refreshed by the screen's own poller while the gateway is up:
-              a poll here is two small /proc reads, and this card is the one
-              place on the screen whose value is a live measurement rather
-              than a stored one.
+              Active Configuration. The settings that decide what the operator
+              is looking at, on the screen that shows the result.
+
+              It exists because the other cards answer "what is it doing" and
+              this one answers "why it looks like that": an address row that
+              has no LAN entry reads as a bug until "Loopback only" is on
+              screen, and an API key refused by the dashboard is a mystery
+              until "Login required" sits beside it. Every value here is one
+              that lives on Settings - the card is read-only, and its last row
+              is the shortcut to the screen that edits them.
+
+              One disclosure, closed by default. It folded because Home is the
+              status screen: thirteen rows of settings between the addresses and
+              the API keys pushed the credentials below the fold, and an
+              operator who never asks "why" should never have to scroll past
+              them to copy a key.
+
+              No address is shown here: GatewayConfig's host and port add
+              nothing the Addresses card does not already say, because that
+              card lists the resolved destination rather than the bind
+              address. What is shown is what the addresses cannot tell you.
             -->
             <LinearLayout
-                android:id="@+id/telemetry_card"
+                android:id="@+id/active_config_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp">
-                <TextView
+
+                <!--
+                  One disclosure, not two. The card used to leave its first rows
+                  open and tucked the rest behind a second row of its own - a
+                  disclosure inside a disclosure, which asks the operator to
+                  find two affordances to read one card. Now the heading is the
+                  affordance and everything below it folds at once.
+
+                  Closed by default because a Home screen is a status screen:
+                  the card answers "why does this look like this", which is
+                  asked after "is it up" and "where do I open it", and an
+                  operator who never asks it should never have to scroll past
+                  thirteen rows to reach the API keys.
+                -->
+                <LinearLayout
+                    android:id="@+id/active_config_header"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/telemetry_heading"
-                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    android:minHeight="48dp"
+                    android:gravity="center_vertical"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/active_config_heading"
+                        android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                    <ImageView
+                        android:id="@+id/active_config_chevron"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_keyboard_arrow_down"
+                        android:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <!--
+                  Everything the disclosure opens, including the shortcut to
+                  Settings: the rows would otherwise be reachable while the
+                  rows they explain are not.
+
+                  GONE until the header is tapped. The row set is still built -
+                  a card that inflates thirteen rows it never shows is a card
+                  that pays for them - but visibility is what hides them.
+                -->
                 <LinearLayout
-                    android:id="@+id/telemetry_list"
+                    android:id="@+id/active_config_body"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:orientation="vertical" />
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/active_config_list"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+
+                    <!--
+                      Not a button. The last row of a read-only card, styled like
+                      one, that opens the screen where these values change - a
+                      second entry point to Settings costs no more than the tab
+                      and drawer row already there, and answers the question this
+                      card raises in the place it is raised.
+                    -->
+                    <LinearLayout
+                        android:id="@+id/active_config_settings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:gravity="center_vertical"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:background="?attr/selectableItemBackground"
+                        android:orientation="horizontal"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_nav_settings"
+                            android:tint="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="12dp"
+                            android:text="@string/active_config_manage_in_settings"
+                            android:textAppearance="?attr/textAppearanceLabelMedium" />
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_chevron_right"
+                            android:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
             </LinearLayout>
-            <!--
-              System Diagnostics. Last, because these numbers are read while
-              the gateway is being watched - the operator is already on this
-              screen - and the design system puts heavy secondary
-              configurations downstream of the fold.
-              The three gateway numbers are filled at runtime by
-              HomeFragment.loadSystemStats(); they are absent until the gateway
-              answers, so a pending row shows nothing rather than a dash that
-              reads as a zero.
-            -->
+
             <!--
               API Keys. The credentials the gateway issues to a caller, listed
               with the one action a phone can do well: show a key once and let
@@ -310,26 +409,55 @@
                     app:icon="@drawable/ic_add" />
             </LinearLayout>
 
+            <!--
+              Host Diagnostics, last: the numbers the dashboard has no route
+              for, and the ones it answers over HTTP, in one card.
+              RSS, CPU and PID are read from the child process this app
+              spawned (see TelemetrySection), so they are exact for the
+              process we own rather than inferred from a process list.
+              Refreshed by the screen's own poller while the gateway is up:
+              a poll here is two small /proc reads, and this card is the one
+              place on the screen whose value is a live measurement rather
+              than a stored one.
+
+              Under them sits the system list, read from the gateway over HTTP
+              and filled by HomeFragment.loadSystemStats(); those rows are
+              absent until the gateway answers, so a pending row says nothing
+              rather than a dash that reads as a zero. It is the same card
+              rather than a second one because two cards split "what is this
+              thing doing" across a screen, and the API keys are read between
+              the two halves on the arrangement that came before.
+            -->
             <LinearLayout
-                android:id="@+id/system_section"
+                android:id="@+id/telemetry_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="16dp">
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/system_heading"
+                    android:text="@string/telemetry_heading"
                     android:textAppearance="?attr/textAppearanceTitleSmall" />
-
+                <LinearLayout
+                    android:id="@+id/telemetry_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+                <!--
+                  The gateway's own numbers, read over HTTP, sit under the
+                  host's own live rows inside the same card. Two used to be two
+                  cards, which split "what is this thing doing" across a screen
+                  and put the API keys in between them.
+                -->
                 <LinearLayout
                     android:id="@+id/system_list"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="8dp"
                     android:orientation="vertical" />
             </LinearLayout>
 

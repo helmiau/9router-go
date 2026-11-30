@@ -127,6 +127,62 @@ class HomeLayoutTest {
         }
     }
     /**
+     * The configuration card sits between the endpoints and the credentials,
+     * and it starts folded.
+     *
+     * The position is the claim, not the card's existence: the card answers
+     * "why does this gateway look like this", which is asked only after "is it
+     * up" and "where do I open it", and before the credentials, because an
+     * operator who came to copy a key should not have to scroll past thirteen
+     * read-only rows to reach it.
+     *
+     * The folded start is asserted because the card is repainted on every
+     * settings read: the arrangement the operator meets on each open has to be
+     * the folded one, not whatever the last read left behind.
+     */
+    @Test
+    fun `the configuration card sits between the endpoints and the credentials, folded`() {
+        val root = android.view.LayoutInflater.from(themedContext())
+            .inflate(R.layout.fragment_home, null) as LinearLayout
+        val column = (root.getChildAt(0) as android.widget.ScrollView).getChildAt(0) as LinearLayout
+        val order = (0 until column.childCount).map { column.getChildAt(it).id }
+        val config = order.indexOf(R.id.active_config_card)
+        val keys = order.indexOf(R.id.api_keys_card)
+        val diagnostics = order.indexOf(R.id.telemetry_card)
+        listOf(R.id.active_config_card, R.id.api_keys_card)
+            .forEach { check(order.contains(it)) { "card missing from the home layout" } }
+        check(config in 0 until keys) { "the configuration card sits below the credentials" }
+        check(keys in 0 until diagnostics) { "the credentials sit below the diagnostics" }
+        val card = column.getChildAt(config) as LinearLayout
+        // The heading is the card's only disclosure, and it is tall enough to
+        // be hit - it is a row of text, which is exactly what ends up short.
+        val header = card.findViewById<View>(R.id.active_config_header)
+        check(header.visibility == View.VISIBLE) {
+            "the configuration card's heading is not visible"
+        }
+        check(header.minimumHeight >= 48) {
+            "the heading is a ${header.minimumHeight}px tap target"
+        }
+        val body = card.findViewById<LinearLayout>(R.id.active_config_body)
+        check(body.visibility == View.GONE) {
+            "the configuration card starts unfolded; Home is a status screen"
+        }
+        // Everything the heading opens, including the shortcut: a body you can
+        // open without the rows it explains is a body that hides them.
+        check(body.findViewById<View>(R.id.active_config_list) != null) {
+            "the configuration rows are not inside the folded body"
+        }
+        check(body.findViewById<View>(R.id.active_config_settings) != null) {
+            "the Settings shortcut is not inside the folded body"
+        }
+        // One disclosure, not two: the second row the card used to offer is
+        // gone, and a row nested inside a fold is a second thing to find.
+        check(card.childCount == 2) {
+            "the card carries ${card.childCount} children; it should be a heading and one folded body"
+        }
+    }
+
+    /**
      * Every row that answers a tap is tall enough to be hit.
      *
      * A 32dp or 40dp row is a mis-tap on a phone, and the mis-tap lands on the

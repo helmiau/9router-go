@@ -98,7 +98,6 @@ class SettingsFragment : Fragment() {
      * address and restarts the gateway, and Home repaints from its own loop.
      */
     private lateinit var saveButton: Button
-    private lateinit var lanSwitch: com.google.android.material.materialswitch.MaterialSwitch
     private lateinit var portInput: com.google.android.material.textfield.TextInputEditText
     private lateinit var validationText: TextView
     private lateinit var bindPortPill: TextView
@@ -263,13 +262,9 @@ class SettingsFragment : Fragment() {
         batteryExemptButton.setOnClickListener { requestBatteryExemption() }
         refreshBatteryExemption()
         saveButton = view.findViewById(R.id.button_save)
-        lanSwitch = view.findViewById(R.id.switch_lan)
         portInput = view.findViewById(R.id.input_port)
         validationText = view.findViewById(R.id.validation_text)
         bindPortPill = view.findViewById(R.id.bind_port_pill)
-        // The stored host collapses to the switch's two states: anything that
-        // is not loopback was a wildcard bind, which is what the switch means.
-        lanSwitch.isChecked = GatewayConfig(requireContext()).host != GatewayConfig.DEFAULT_HOST
         portInput.setText(GatewayConfig(requireContext()).portOrDefault().toString())
         bindPortPill.text = GatewayConfig(requireContext()).portOrDefault().toString()
         val bindWatcher = object : android.text.TextWatcher {
@@ -277,7 +272,6 @@ class SettingsFragment : Fragment() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) = refreshValidation()
         }
-        lanSwitch.setOnCheckedChangeListener { _, _ -> refreshValidation() }
         portInput.addTextChangedListener(bindWatcher)
         // The address is written straight to the config rather than through a
         // dialog, because the change is not destructive: the gateway keeps
@@ -507,7 +501,10 @@ class SettingsFragment : Fragment() {
         }
         val wasRunning = GatewayService.isRunning()
         val config = GatewayConfig(requireContext())
-        config.host = if (lanSwitch.isChecked) GatewayConfig.LAN_HOST else GatewayConfig.DEFAULT_HOST
+        // Port only: the host is left exactly as it was. A wildcard bind stays
+        // wildcard and a loopback bind stays loopback, so pressing Set after a
+        // port edit never silently changes who can reach the gateway - the one
+        // consequence the removed host switch used to carry with it.
         config.port = portInput.text.toString().trim()
         if (wasRunning) GatewayService.restart(requireContext())
         Toast.makeText(
@@ -533,8 +530,8 @@ class SettingsFragment : Fragment() {
                 return "Port must be between 1024 and 65535 — lower ports need root, which an app cannot have."
             }
         }
-        // No host check: the switch has two valid values and neither can be
-        // empty or malformed, which is the whole reason it replaced the field.
+        // No host check: the host is not written here any more, so there is nothing
+        // on this screen to validate. The port range is the whole rule.
         return null
     }
 

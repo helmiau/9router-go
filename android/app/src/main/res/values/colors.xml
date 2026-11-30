@@ -53,6 +53,19 @@
     <color name="quota_state_bad">#B3261E</color>
 
     <!--
+      Text of the Active Configuration card's On/Off pill, one per theme.
+      Not the quota green: a label sits on a 12% tint of its own fill, and the
+      light green (#4CAF50) measures 2.87:1 on white - under the 4.5:1 floor
+      for small text. The darker green keeps the hue's meaning and measures
+      4.52:1 on the light card. The night value is a lighter green because the
+      night card (#1E2022) is dark, where the dark one drops to 2.1:1; #8BD6A0
+      measures 8.4:1 there. Both fill and outline come from the theme's own
+      success token so the shape agrees with its text.
+    -->
+    <color name="config_pill_on_text">#2E7D32</color>
+    <color name="config_pill_off_text">#6B5D54</color>
+
+    <!--
       The Endpoint tab's warning banners: amber text on the 8%-amber banner
       surface (`bg_warning_banner`). Both themes carry the same value on
       purpose, the same way the quota state colours do — amber is a semantic

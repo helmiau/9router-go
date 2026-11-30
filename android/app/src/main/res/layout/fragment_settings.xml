@@ -42,243 +42,6 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="20dp">
-
-                <!--
-                     Keeping the gateway up. Moved back here from Home because
-                     all three rows are the operator's own settings - whether
-                     the app opens the gateway, whether the device boots it, and
-                     whether Android lets it run in the background - rather than
-                     anything about the state the gateway is in right now. On
-                     Home they sat below the status hero and read as part of the
-                     answer to "is it up?", when they are the answer to "who
-                     starts it", which is a preference this screen holds.
-                  -->
-                <LinearLayout
-                    android:id="@+id/keep_running_card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="0dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/section_background"
-                        android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_start_on_open"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:minHeight="48dp"
-                        android:text="@string/field_start_on_open"
-                        android:textAppearance="?attr/textAppearanceBodyMedium" />
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/start_on_open_hint"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_start_on_boot"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
-                        android:minHeight="48dp"
-                        android:text="@string/field_start_on_boot"
-                        android:textAppearance="?attr/textAppearanceBodyMedium" />
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/start_on_boot_hint"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="16dp"
-                        android:background="?android:attr/listDivider" />
-
-                    <!--
-                      Battery exemption. Not a switch: the state is the system's,
-                      not the app's, so the row reports whether it is in force and
-                      offers the one action that changes it (the system's dialog).
-                      A switch here would be a control the app cannot honour.
-                    -->
-                    <TextView
-                        android:id="@+id/battery_exempt_status"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/field_battery_exempt"
-                        android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="?android:attr/textColorPrimary" />
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/battery_exempt_hint"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
-                    <Button
-                        android:id="@+id/button_battery_exempt"
-                        style="@style/Widget.App.Button.Compact.Secondary"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/battery_exempt_action" />
-                </LinearLayout>
-
-                <!--
-                     Bind address & port. The host and port pair share one row
-                     (60/40, per the design system's input-field spec) because
-                     they are one value on the wire, and stacking them would
-                     suggest they are independent settings. The Set button is
-                     always present rather than appearing on a dirty edit: it
-                     restarts the gateway so the new address takes effect.
-
-                     The card stays always-open on this screen too: the two
-                     fields are the one thing an operator changes, and a
-                     collapsed card would hide them behind a tap that reads as
-                     a summary rather than a control.
-
-                     The addresses this bind produces are still shown on Home,
-                     in its Addresses card. That card is the answer to "where can
-                     I reach the gateway"; this one is the answer to "what should
-                     it listen on", which is a setting.
-                  -->
-                <LinearLayout
-                    android:id="@+id/bind_card"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="28dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/bind_heading"
-                            android:textAppearance="?attr/textAppearanceTitleSmall" />
-
-                        <TextView
-                            android:id="@+id/bind_port_pill"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_chip_mono"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="3dp"
-                            android:textAppearance="?attr/textAppearanceMonoSmall" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:id="@+id/bind_fields"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:orientation="vertical">
-
-                        <!--
-                          A switch, not a free-text host. There are exactly two
-                          addresses with different meaning here - loopback (this
-                          device only) and 0.0.0.0 (the local network too) - and a
-                          text field accepted anything, including a typo that
-                          failed to bind or an interface address that silently
-                          stopped working when Wi-Fi changed. The trade-off the
-                          switch names is the real one: a wildcard bind serves the
-                          dashboard to every device on the network, so the password
-                          is the only thing guarding it.
-                        -->
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switch_lan"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:text="@string/bind_lan_label"
-                            android:textAppearance="?attr/textAppearanceBodyMedium" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="0dp"
-                            android:text="@string/bind_lan_hint"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?android:attr/textColorSecondary" />
-
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:hint="@string/field_port"
-                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
-
-                            <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/input_port"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:inputType="number" />
-                        </com.google.android.material.textfield.TextInputLayout>
-                    </LinearLayout>
-
-                    <!--
-                      Inline validation, directly under the fields it answers, per
-                      the design system's input spec.
-                    -->
-                    <TextView
-                        android:id="@+id/validation_text"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorError"
-                        android:visibility="gone" />
-
-                    <Button
-                        android:id="@+id/button_save"
-                        style="@style/Widget.App.Button.Compact"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="@string/action_set_address" />
-                </LinearLayout>
-
-                <!--
-                     Publishing & Tunnels. How the gateway gets published, and
-                     the credentials that decide it: the Cloudflare quick or
-                     named tunnel, its API/zone/domain triple, and the embedded
-                     Tailscale node's auth key. Moved here from Home because
-                     every control on this card is a setting - which tunnel
-                     shape to run and what to run it with - and Home's question
-                     is "is it up", not "who can reach it".
-
-                     The addresses this produces are still listed on Home, in
-                     the Addresses card. That card reads the status this section
-                     publishes, so Home still reports which of these are live;
-                     what it no longer carries is the controls that change them.
-                  -->
-                <include
-                    android:id="@+id/reachability"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="28dp"
-                    layout="@layout/view_reachability" />
-
                 <!-- Database location. The card whose value decides where every other
                      setting lives - the gateway's SQLite file, its log and its
                      token files all sit in this directory - so an operator
@@ -287,9 +50,11 @@
                      are built by SettingsFragment.buildDataDirRows() and added
                      into data_dir_list; a location is never replaced silently,
                      so the operator can see and switch back to the one they used
-                     before. It sits below the tunnel card because the tunnels
-                     are the more urgent read on a first setup: a gateway nobody
-                     can reach is not helped by knowing where its data lives. -->
+                     before. It leads this screen because every other setting on
+                     it - the log, the SQLite file, the tokens - lives inside the
+                     directory this card chooses; an operator moving the gateway
+                     to a new device starts here, and everything below it assumes
+                     whatever this card is pointing at. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -395,14 +160,330 @@
                         android:textColor="?android:attr/textColorSecondary" />
                 </LinearLayout>
 
-                <!-- Password. Its heading sits inside the card, like the Address and Bind
-                     cards on Home: a label outside the box reads as a caption for
-                     the box below it, while the operator looking for the password
+                <!-- Bind port. Below the data directory and above the tunnels it
+                     feeds: the port is the one value every connector and every
+                     address row inherits, so it is chosen before the addresses it
+                     produces are configured. Only the port - see the note inside
+                     the card for why the host half of the pair is not here. -->
+                <LinearLayout
+                    android:id="@+id/bind_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/bind_heading"
+                            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                        <TextView
+                            android:id="@+id/bind_port_pill"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_chip_mono"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="3dp"
+                            android:textAppearance="?attr/textAppearanceMonoSmall" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/bind_fields"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:orientation="vertical">
+
+                        <!--
+                          Port only. The host half of the pair used to sit here as
+                          a "Reachable on this network" switch, and it is gone
+                          because the phone cannot express what it asked for: a
+                          wildcard bind is a security decision, not a reachability
+                          one, and a switch labelled as reachability hid that.
+                          The stored host is left untouched - a gateway already
+                          bound to 0.0.0.0 keeps serving the network after a port
+                          change, which is the behaviour an operator who chose it
+                          expects. The consequence is stated on the hint below
+                          rather than asked for here.
+                        -->
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:hint="@string/field_port"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/input_port"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:inputType="number" />
+                        </com.google.android.material.textfield.TextInputLayout>
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/bind_port_hint"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?android:attr/textColorSecondary" />
+                    </LinearLayout>
+
+                    <!--
+                      Inline validation, directly under the fields it answers, per
+                      the design system's input spec.
+                    -->
+                    <TextView
+                        android:id="@+id/validation_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?attr/colorError"
+                        android:visibility="gone" />
+
+                    <Button
+                        android:id="@+id/button_save"
+                        style="@style/Widget.App.Button.Compact"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/action_set_address" />
+                </LinearLayout>
+
+                <!-- Publishing & Tunnels. Below the bind port it extends: the port is what
+                     the gateway answers on, and this card decides how that port
+                     is published - a Cloudflare tunnel, the embedded Tailscale
+                     node, or nothing at all.
+                     Every control on it is a setting - which tunnel shape to run
+                     and what to run it with - which is why it is here rather
+                     than on Home, whose question is "is it up". -->
+                <include
+                    android:id="@+id/reachability"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    layout="@layout/view_reachability" />
+
+
+                <!--
+                     Keeping the gateway up. Moved back here from Home because
+                     all three rows are the operator's own settings - whether
+                     the app opens the gateway, whether the device boots it, and
+                     whether Android lets it run in the background - rather than
+                     anything about the state the gateway is in right now. On
+                     Home they sat below the status hero and read as part of the
+                     answer to "is it up?", when they are the answer to "who
+                     starts it", which is a preference this screen holds.
+                  -->
+                <LinearLayout
+                    android:id="@+id/keep_running_card"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_background"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_start_on_open"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:minHeight="48dp"
+                        android:text="@string/field_start_on_open"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/start_on_open_hint"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_start_on_boot"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="20dp"
+                        android:minHeight="48dp"
+                        android:text="@string/field_start_on_boot"
+                        android:textAppearance="?attr/textAppearanceBodyMedium" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/start_on_boot_hint"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="16dp"
+                        android:background="?android:attr/listDivider" />
+
+                    <!--
+                      Battery exemption. Not a switch: the state is the system's,
+                      not the app's, so the row reports whether it is in force and
+                      offers the one action that changes it (the system's dialog).
+                      A switch here would be a control the app cannot honour.
+                    -->
+                    <TextView
+                        android:id="@+id/battery_exempt_status"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/field_battery_exempt"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?android:attr/textColorPrimary" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/battery_exempt_hint"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+                    <Button
+                        android:id="@+id/button_battery_exempt"
+                        style="@style/Widget.App.Button.Compact.Secondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/battery_exempt_action" />
+                </LinearLayout>
+
+                <!-- Appearance. Theme is a dropdown over a closed set of three,
+                     matching the Release channel selector above: one compact
+                     outlined field instead of a stack of radio buttons that
+                     consumed the whole card. The heading rides inside the card,
+                     as every section on this screen does now. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_appearance"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:hint="@string/field_theme"
+                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
+                        <AutoCompleteTextView
+                            android:id="@+id/input_theme"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="none" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                    <TextView
+                        android:id="@+id/theme_note"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/theme_note"
+                        android:textAppearance="?attr/textAppearanceBodySmall"
+                        android:textColor="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <!-- Advanced settings, its own section.
+
+                     It was a switch inside the Appearance card, which mixed an
+                     app-level display choice with a dashboard-toggle and made
+                     the Appearance card read as two unrelated settings. Split
+                     out so each card holds one subject, and the switch sits
+                     level with its title and subtitle like the security rows.
+                     The heading is inside the card, as on every other section
+                     here, so the card's own name leads the card. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:background="@drawable/bg_card"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/section_advanced_settings"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="0dp">
+
+                        <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/field_advanced_settings"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?android:attr/textColorPrimary" />
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/advanced_settings_hint"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?android:attr/textColorSecondary" />
+                        </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switch_advanced_settings"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Password and the dashboard's access switches. Below the display cards
+                     because it is set once per installation rather than read:
+                     the operator who needs it is the one who cannot sign in, and
+                     the login screen itself carries the route here.
+                     Its heading sits inside the card, like every other card on
+                     this screen: a label outside the box reads as a caption for
+                     the box below, while the operator looking for the password
                      fields wants the label *on* the box it opens. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
+                    android:layout_marginTop="28dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -523,12 +604,6 @@
                         android:orientation="vertical" />
                 </LinearLayout>
 
-                <!--
-                  Database location is nested inside the Dashboard settings
-                  group, not a separator: it belongs to the same column of
-                  settings, so it draws inside it rather than beside it.
-                -->
-
                 <!-- Updates. Heading inside the card, same as the other sections on this
                      screen: the card is the thing the operator is looking at, so
                      its name belongs on top of it rather than floating above. -->
@@ -596,106 +671,7 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?android:attr/textColorSecondary" />
                 </LinearLayout>
-                <!-- Appearance. Theme is a dropdown over a closed set of three,
-                     matching the Release channel selector above: one compact
-                     outlined field instead of a stack of radio buttons that
-                     consumed the whole card. The heading rides inside the card,
-                     as every section on this screen does now. -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="28dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/section_appearance"
-                        android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:hint="@string/field_theme"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
-                        <AutoCompleteTextView
-                            android:id="@+id/input_theme"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:inputType="none" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <TextView
-                        android:id="@+id/theme_note"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/theme_note"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?android:attr/textColorSecondary" />
-                </LinearLayout>
-                <!-- Advanced settings, its own section.
-
-                     It was a switch inside the Appearance card, which mixed an
-                     app-level display choice with a dashboard-toggle and made
-                     the Appearance card read as two unrelated settings. Split
-                     out so each card holds one subject, and the switch sits
-                     level with its title and subtitle like the security rows.
-                     The heading is inside the card, as on every other section
-                     here, so the card's own name leads the card. -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="28dp"
-                    android:background="@drawable/bg_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/section_advanced_settings"
-                        android:textAppearance="?attr/textAppearanceTitleSmall"
-                        android:textColor="?android:attr/textColorPrimary" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:padding="0dp">
-
-                        <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/field_advanced_settings"
-                            android:textAppearance="?attr/textAppearanceBodyMedium"
-                            android:textColor="?android:attr/textColorPrimary" />
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/advanced_settings_hint"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?android:attr/textColorSecondary" />
-                        </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switch_advanced_settings"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp" />
-                    </LinearLayout>
-                </LinearLayout>
             </LinearLayout>
         </ScrollView>
         <!--

@@ -122,14 +122,17 @@ class DashboardSettingsSection(
     fun start() {
         scope.launch {
             busy = true
-            // The status line is attached before the load resolves, so the
-            // failure path has somewhere to write. Adding it only in [build]
-            // left a failed load with no visible reason at all: the form was
-            // never built, and the toast that used to carry the message was
-            // gone before it could be read. The guard is for [reload]: the
-            // view is already attached from the previous pass, and
-            // addView on a child with a parent throws.
-            if (statusView.parent == null) container.addView(statusView)
+            // The status line is attached to the security slot before the load
+            // resolves, so the failure path has somewhere to write. Adding it
+            // only in [build] left a failed load with no visible reason at all.
+            // It goes to the security slot and not to this class's own
+            // container: the rows the message describes are the ones on the
+            // Settings screen, and the container holds nothing but the rows
+            // [build] would have added - so a line left there is a line beside
+            // an empty gap. The guard is for [reload]: the view is already
+            // attached from the previous pass, and addView on a child with a
+            // parent throws.
+            if (statusView.parent == null) securityTarget().addView(statusView)
             val loaded = withContext(Dispatchers.IO) { store.load() }
             busy = false
             if (loaded == null) {
@@ -238,7 +241,11 @@ class DashboardSettingsSection(
         textSize = 13f
         setTextColor(attrColor(android.R.attr.textColorSecondary))
         visibility = View.GONE
-        setPadding(4.dp, 8.dp, 4.dp, 8.dp)
+        // GONE must measure as nothing: a hidden line that still carries its
+        // padding leaves a gap above the first row it precedes, and on the
+        // security slot that gap sits between the password card's last control
+        // and "Require login" - the row the operator came to the card to read.
+        setPadding(4.dp, 4.dp, 4.dp, 4.dp)
     }
     private fun status(message: String?) {
         statusView.text = message.orEmpty()
@@ -414,24 +421,33 @@ class DashboardSettingsSection(
     // --- Build ----------------------------------------------------------
     private fun build() {
         container.removeAllViews()
-        securityTarget().removeAllViews()
+        // The security slot is emptied too, but the status line is taken out
+        // first and re-attached afterwards: removeAllViews would otherwise
+        // drop it, and a rebuild would leave the form with no place to put its
+        // own message - the failure would be silent, which is the one thing
+        // this line exists to prevent.
+        val target = securityTarget()
+        if (statusView.parent != null) target.removeView(statusView)
+        target.removeAllViews()
         editors.clear()
         initials.clear()
-        // The status line is re-attached with the rows: it is the one element
-        // that belongs to the form as a whole rather than to any category, and
-        // it has to sit above the first category so a load failure is the first
-        // thing read rather than something below the fold. Drawn into the
-        // security slot, which is where the only rows this form carries live.
-        securityTarget().addView(statusView)
+        target.addView(statusView)
 
         // --- Security ----------------------------------------------------
         // The only rows this form carries. Drawn into [securityHost] at the top
         // of the Settings screen, but edited and saved exactly like the rest of
         // the form: same [editors] map, same [initials] snapshot, same bar.
-        val target = securityTarget()
+        // The first row's own margin is dropped rather than halved: the gap it
+        // sat in was measured above the slot, between the password card's last
+        // control and this row, and the request was to close it - a 6dp top gap
+        // plus the row's 6dp padding read as a 12dp break in a group that is
+        // supposed to look like one stack. The row below keeps its margin, so
+        // the pair stays separated by the same 12dp it always had.
         target.addView(row("requireLogin", activity.getString(R.string.ds_require_login),
             activity.getString(R.string.ds_hint_require_login),
             checkbox(settings.requireLogin) { }))
+        (target.getChildAt(target.childCount - 1).layoutParams as LinearLayout.LayoutParams)
+            .topMargin = 0
         target.addView(row("requireApiKey", activity.getString(R.string.ds_require_api_key),
             activity.getString(R.string.ds_hint_require_api_key),
             checkbox(settings.requireApiKey) { }))

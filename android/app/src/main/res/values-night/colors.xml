@@ -10,4 +10,10 @@
 -->
 <resources>
     <color name="icon_muted">#A68C7E</color>
+    <!-- The dark card flips which direction a colour has to move to keep its
+         contrast: the light theme's dark green measures 8.4:1 here but the
+         night card already is dark, so the On pill takes the lighter green and
+         Off takes the night surface-variant rather than the light brown. -->
+    <color name="config_pill_on_text">#8BD6A0</color>
+    <color name="config_pill_off_text">#DEC0B8</color>
 </resources>

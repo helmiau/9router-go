@@ -28,7 +28,7 @@
     <string name="address_heading">Addresses</string>
     <string name="address_tap_to_copy">Tap to copy</string>
     <string name="address_kind_device">This device</string>
-    <string name="bind_heading">Bind address &amp; port</string>
+    <string name="bind_heading">Bind port</string>
     <string name="action_copy">Copy address</string>
     <!-- The hero card's uptime line, "Up 3h 42m - 0 err" in the reference
          screen. The error count is not shown: this app has no per-session
@@ -61,9 +61,12 @@
 
     <!-- Settings -->
     <string name="section_configuration">Configuration</string>
-    <string name="bind_lan_label">Reachable on this network</string>
-    <string name="bind_lan_hint">1. Binds 0.0.0.0 as well as loopback, so other devices on this Wi-Fi can open the dashboard.\n2. Anyone on the network can try to sign in, so keep a dashboard password set.\n3. Turn off to serve this device only.</string>
     <string name="field_port">Port</string>
+    <!-- Stated instead of asked. The host half of the bind pair used to be a
+         switch on this card; it is gone, and the state an operator's gateway is
+         already in is what this sentence reports. A switch here would offer a
+         wildcard bind without naming the exposure it adds. -->
+    <string name="bind_port_hint">Applies on the next gateway start. What this gateway serves — this device only, or the whole network — is set on this device already, and the Addresses card on Home shows the addresses it answers on.</string>
     <string name="action_run">Run</string>
     <string name="action_restart">Restart</string>
     <string name="action_stop">Stop</string>
@@ -467,6 +470,57 @@
     <string name="dash_url_hint">Enter URL…</string>
     <string name="dash_app">App</string>
     <string name="system_heading">System</string>
+    <!-- Active Configuration card. The dashboard settings this screen reports
+         rather than edits: each row names the setting and states its current
+         value, so the values are read-only on Home and the shortcut at the
+         bottom opens the screen that writes them.
+         "Unset" rather than a default: the gateway omits a field nobody has
+         written, and printing a default would show a value the operator never
+         chose. -->
+    <string name="active_config_heading">Active Configuration</string>
+    <string name="active_config_manage_in_settings">Manage in Settings</string>
+    <string name="active_config_more">Routing, sales and proxy defaults</string>
+    <string name="active_config_unset">Unset</string>
+    <string name="active_config_unreadable">Settings could not be read from the gateway</string>
+    <string name="active_config_dashboard_login">Dashboard login</string>
+    <string name="active_config_api_key_required">API key required</string>
+    <string name="active_config_auth_mode">Auth mode</string>
+    <string name="active_config_access_mode">Dashboard access</string>
+    <string name="active_config_tunnel">Tunnel</string>
+    <string name="active_config_tunnel_dashboard">Dashboard on tunnel</string>
+    <string name="active_config_retention">History retention</string>
+    <string name="active_config_retention_days">%1$d days</string>
+    <string name="active_config_max_requests">Max request records</string>
+    <string name="active_config_semantic_cache">Semantic cache</string>
+    <string name="active_config_cache_entries">%1$d entries</string>
+    <string name="active_config_start_on_boot">Start on boot</string>
+    <string name="active_config_start_on_open">Start when app opens</string>
+    <string name="active_config_auto_update">Gateway self-update</string>
+    <!-- Rows added from the Settings audit: the Settings screen holds more
+         state than the first tier reported, and these are the four that answer
+         a question Home's cards raise but cannot answer. -->
+    <string name="active_config_battery">Battery exemption</string>
+    <string name="active_config_auto_login">Dashboard remembers login</string>
+    <string name="active_config_data_location">Data location</string>
+    <string name="active_config_theme">Theme</string>
+    <string name="active_config_channel">Update channel</string>
+    <string name="active_config_fallback">Fallback strategy</string>
+    <string name="active_config_combo_strategy">Combo strategy</string>
+    <string name="active_config_force_fallback">Force fallback</string>
+    <string name="active_config_sticky_limit">Sticky round-robin limit</string>
+    <string name="active_config_tenant_quota">Next sale token quota</string>
+    <string name="active_config_tenant_expiry">Next sale access</string>
+    <string name="active_config_tenant_expiry_days">%1$d days</string>
+    <string name="active_config_tenant_unmetered">Unmetered</string>
+    <string name="active_config_tenant_no_expiry">No expiry</string>
+    <string name="active_config_outbound_proxy">Outbound proxy</string>
+    <string name="active_config_on">On</string>
+    <string name="active_config_off">Off</string>
+    <string name="active_config_tunnel_none">None</string>
+    <string name="active_config_tunnel_cloudflare">Cloudflare</string>
+    <string name="active_config_access_mode_password">Password</string>
+    <string name="active_config_access_mode_api_key">API key</string>
+    <string name="active_config_access_mode_both">Password and API key</string>
     <!-- System screen. The rows are label/value pairs; the two that come from
          the gateway are absent until it answers, so a pending row says nothing
          rather than showing a dash that reads as a zero. -->

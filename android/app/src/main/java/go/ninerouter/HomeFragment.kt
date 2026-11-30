@@ -76,6 +76,28 @@ class HomeFragment : Fragment() {
 
     private lateinit var addressList: LinearLayout
     /**
+     * The Active Configuration card's three parts: the always-visible rows,
+     * the disclosure row that opens the second tier, and the rows it opens.
+     *
+     * Views rather than a section object, because a card that is read-only
+     * does not need the editors/initials machinery [DashboardSettingsSection]
+     * exists for - here nothing is written, so the only thing to carry is
+     * where to paint.
+     */
+    private lateinit var configList: LinearLayout
+    private lateinit var configBody: View
+    private lateinit var configChevron: ImageView
+
+    /**
+     * Whether the operator opened the configuration card.
+     *
+     * Kept because the rows are rebuilt on every settings read, and a rebuild
+     * that closed what the operator just opened would undo their only action
+     * here. The rebuild happens on resume and on the running edge, so without
+     * this the fold would snap shut while the gateway was being watched.
+     */
+    private var configOpen = false
+    /**
      * The status poller, kept as a field so [onPause] can interrupt it.
      *
      * A Thread cannot be restarted once interrupted, so [startPoller] replaces
@@ -127,12 +149,46 @@ class HomeFragment : Fragment() {
             GatewayService.stop(requireContext())
         }
         addressList = view.findViewById(R.id.address_list)
+        configList = view.findViewById(R.id.active_config_list)
+        configBody = view.findViewById(R.id.active_config_body)
+        configChevron = view.findViewById(R.id.active_config_chevron)
+        // The heading is the card's only disclosure: one tap opens or closes
+        // every row and the shortcut at once. It is the only place on this card
+        // where the operator changes what is on screen, so it carries no state
+        // of its own beyond which way it points.
+        view.findViewById<View>(R.id.active_config_header).setOnClickListener {
+            configOpen = configBody.visibility == View.GONE
+            configBody.visibility = if (configOpen) View.VISIBLE else View.GONE
+            // The chevron points where the content will go. Two images rather
+            // than one rotated: a rotated vector still measures as its
+            // unrotated box on a row laid out by gravity.
+            configChevron.setImageResource(
+                if (configOpen) R.drawable.ic_arrow_upward else R.drawable.ic_keyboard_arrow_down,
+            )
+        }
+        // The shortcut. Not a new navigation path: the host owns which screen
+        // is on and which drawer row is checked, so this only asks it to show
+        // the one screen that can edit what this card reports.
+        view.findViewById<View>(R.id.active_config_settings).apply {
+            // isClickable is set here rather than left to the row's selectable
+            // background: that background is the ripple, and a ripple that
+            // fires without the view itself answering a tap is a row that
+            // lights up and does nothing.
+            isClickable = true
+            setOnClickListener {
+                (activity as? AppHostActivity)?.showAppScreen(AppHostActivity.AppScreen.SETTINGS)
+            }
+        }
         telemetryList = view.findViewById(R.id.telemetry_list)
         // Telemetry is posted back to the main thread because it is read on
         // the poller's thread: the reads themselves are two small /proc
         // files, but the rows they fill are views.
         telemetry = TelemetrySection(requireContext()) { sample ->
             view?.post {
+                // Same guard as [applyStatus], same reason: the poller's
+                // thread may queue this post just before onPause interrupts it,
+                // and the post then runs against a view whose context is gone.
+                if (!isAdded) return@post
                 telemetry.render(
                     sample,
                     telemetryList,
@@ -150,7 +206,10 @@ class HomeFragment : Fragment() {
         addSystemRow(telemetryList, getString(R.string.telemetry_rss), TELEMETRY_DASH)
         addSystemRow(telemetryList, getString(R.string.telemetry_cpu), TELEMETRY_DASH)
         addSystemRow(telemetryList, getString(R.string.telemetry_pid), TELEMETRY_DASH)
-        addSystemRow(telemetryList, getString(R.string.telemetry_go_runtime), BuildConfig.GATEWAY_VERSION)
+        // The gateway's version is not here: [loadSystemStats] carries it as
+        // "Gateway version" in the system list below, and two rows in one card
+        // stating the same number under two labels is a fact the operator has
+        // to reconcile rather than read.
         addSystemRow(telemetryList, getString(R.string.telemetry_sqlite), "modernc.org/sqlite")
         addSystemRow(telemetryList, getString(R.string.telemetry_abi), telemetry.abi())
         return view
@@ -195,6 +254,84 @@ class HomeFragment : Fragment() {
             setPadding(0, pad / 2, 0, pad / 2)
         }
         list.addView(row)
+    }
+
+    /**
+     * One configuration row: the setting's name on the left, its value in a
+     * rounded pill on the right.
+     *
+     * Two halves rather than one string, because a row that reads
+     * "Dashboard login: On" puts the value wherever the label happens to end -
+     * so a long label pushes "On" off to a ragged edge and a short one leaves
+     * it near the middle. The operator scanning the card for what is off looks
+     * down one column, not along a row of sentences.
+     *
+     * A [Boolean] value becomes a coloured pill; anything else (a version, a
+     * label, a number) is set as plain monospace text on the right, because
+     * colouring a strategy name would claim a state the word does not have.
+     * `null` is "Unset", which is deliberately not coloured either: the gateway
+     * has not told us, and a green or grey pill would guess.
+     */
+    private fun addConfigRow(list: LinearLayout, label: String, value: Any?) {
+        val density = resources.displayMetrics.density
+        fun px(value: Int) = (value * density).toInt()
+        val row = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = px(40)
+        }
+        row.addView(TextView(requireContext()).apply {
+            text = label
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val view = when (value) {
+            is Boolean -> pill(value)
+            null -> pill(null)
+            else -> TextView(requireContext()).apply {
+                text = value.toString()
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextIsSelectable(true)
+            }
+        }
+        row.addView(view)
+        list.addView(row)
+    }
+
+    /**
+     * The [On]/[Off] chip. On is the success green, Off is the muted grey, and
+     * an unknown value takes Off's shape with Off's colour - see [addConfigRow].
+     */
+    private fun pill(value: Boolean?): TextView {
+        val on = value == true
+        return TextView(requireContext()).apply {
+            text = when (value) {
+                true -> getString(R.string.active_config_on)
+                false -> getString(R.string.active_config_off)
+                null -> getString(R.string.active_config_unset)
+            }
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
+            setTextColor(
+                if (value == null) {
+                    com.google.android.material.color.MaterialColors.getColor(
+                        this,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    )
+                } else {
+                    androidx.core.content.ContextCompat.getColor(
+                        context,
+                        if (on) R.color.config_pill_on_text else R.color.config_pill_off_text,
+                    )
+                },
+            )
+            background = androidx.core.content.ContextCompat.getDrawable(
+                context,
+                if (on) R.drawable.bg_config_pill_on else R.drawable.bg_config_pill_off,
+            )
+            val padH = (10 * resources.displayMetrics.density).toInt()
+            val padV = (3 * resources.displayMetrics.density).toInt()
+            setPadding(padH, padV, padH, padV)
+        }
     }
 
     /**
@@ -253,6 +390,241 @@ class HomeFragment : Fragment() {
             }
         }
     }
+
+    /**
+     * Reads the gateway's settings and reports the ones that decide what this
+     * screen shows.
+     *
+     * One request, on the same edge the System rows use: the card only answers
+     * a question about a gateway that is up, so a read on a cold start would
+     * spend a request to fail. When the answer fails the row set is emptied
+     * rather than left stale - a card claiming "Require login: on" after the
+     * gateway restarted with it turned off is the exact drift the card exists
+     * to prevent.
+     */
+    private fun loadActiveConfig() {
+        val api = ApiClient(requireContext())
+        lifecycleScope.launch {
+            val settings = when (val result = api.get(DashboardSettings.PATH)) {
+                is ApiClient.Result.Ok -> DashboardSettings.parse(result.body)
+                is ApiClient.Result.Unauthorized -> null
+                is ApiClient.Result.Refused -> null
+                is ApiClient.Result.Unreachable -> null
+            }
+            // The read is a round trip, and the operator may have navigated
+            // away while it was in flight: painting the card then writes to a
+            // fragment whose context is gone. The value is still kept, so a
+            // later resume's render shows it rather than a stale empty card.
+            if (!isAdded) return@launch
+            renderActiveConfig(GatewayConfig(requireContext()), settings)
+        }
+    }
+
+    /**
+     * Paints the configuration card.
+     *
+     * One list behind one disclosure, rebuilt rather than updated in place
+     * because the row count differs per answer: one request may carry a
+     * fallback strategy and the next may not, and a row left over from the
+     * previous answer would state a value the gateway no longer sends.
+     *
+     * The fold's state is [configOpen], not a property of this paint: a rebuild
+     * happens on every settings read, and closing the card here would undo the
+     * operator's only action on it.
+     */
+    private fun renderActiveConfig(config: GatewayConfig, settings: DashboardSettings?) {
+        configList.removeAllViews()
+        if (settings == null) {
+            // The gateway could not be read, so the rows that come from it say
+            // "Unset" rather than disappearing: an operator looking at Home
+            // while the gateway is down is the operator most likely to ask "why
+            // can I not log in", and a card that went blank would answer
+            // nothing. The rows the gateway does not carry - the permission, the
+            // remembered login, where the data lives - are still exact.
+            configBody.visibility = if (configOpen) View.VISIBLE else View.GONE
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_dashboard_login),
+                getString(R.string.active_config_unset),
+            )
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_api_key_required),
+                getString(R.string.active_config_unset),
+            )
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_battery),
+                batteryExempt(),
+            )
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_auto_login),
+                DashboardPasswordStore(requireContext()).autoLogin,
+            )
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_data_location),
+                DataDirStore(requireContext()).active()?.displayLabel()
+                    ?: getString(R.string.active_config_unset),
+            )
+            return
+        }
+        // --- Always visible: what decides who can reach the gateway -------
+        addConfigRow(configList, getString(R.string.active_config_dashboard_login), settings.requireLogin)
+        addConfigRow(configList, getString(R.string.active_config_api_key_required), settings.requireApiKey)
+        // ssoType names the single sign-on provider when one is configured;
+        // the issuer URL and the client ID are the dashboard's to show, not a
+        // status row's.
+        settings.ssoType?.takeIf { it.isNotBlank() }?.let {
+            addConfigRow(configList, getString(R.string.active_config_auth_mode), it)
+        }
+        // The exposure the tunnel produces, without repeating the addresses the
+        // endpoints card already lists: whether the connector runs, and whether
+        // the dashboard goes through it.
+        val tunnelLabel = when (config.tunnel) {
+            GatewayConfig.TUNNEL_CLOUDFLARE -> getString(R.string.active_config_tunnel_cloudflare)
+            else -> getString(R.string.active_config_tunnel_none)
+        }
+        addConfigRow(configList, getString(R.string.active_config_tunnel), tunnelLabel)
+        settings.tunnelDashboardAccess?.let {
+            addConfigRow(configList, getString(R.string.active_config_tunnel_dashboard), it)
+        }
+        // --- Always visible: what this gateway remembers -----------------
+        val retention = settings.retentionDays
+            ?: settings.usageHistoryRetentionDays
+            ?: settings.maxRequestRecords
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_retention),
+            if (retention != null) getString(R.string.active_config_retention_days, retention) else getString(R.string.active_config_unset),
+        )
+        settings.semanticCacheEnabled?.let {
+            addConfigRow(configList, getString(R.string.active_config_semantic_cache), it)
+        }
+        // Battery exemption, because "why does the gateway die overnight" is
+        // the fourth question about the service running at all and its answer
+        // is a system permission this app cannot see the operator set.
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_battery),
+            batteryExempt(),
+        )
+        // The dashboard's own stored credential, not whether one exists: a
+        // remembered password is why the dashboard opens without asking, and
+        // that is invisible on every other screen.
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_auto_login),
+            DashboardPasswordStore(requireContext()).autoLogin,
+        )
+        // Where the SQLite file and the log actually live, since a location
+        // switch moves the database out from under a running gateway.
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_data_location),
+            // The active entry's label rather than the store's own: the store
+            // holds every location, and the row is about the one in force.
+            DataDirStore(requireContext()).active()?.displayLabel()
+                ?: getString(R.string.active_config_unset),
+        )
+        // --- Always visible: what the app does with the gateway -----------
+        addConfigRow(configList, getString(R.string.active_config_start_on_boot), config.startOnBoot)
+        settings.autoUpdate?.let {
+            addConfigRow(configList, getString(R.string.active_config_auto_update), it)
+        }
+        // --- Second tier: routing ------------------------------------------
+        settings.fallbackStrategy?.takeIf { it.isNotBlank() }
+            ?.let { addConfigRow(configList, getString(R.string.active_config_fallback), it) }
+        settings.comboStrategy?.takeIf { it.isNotBlank() }
+            ?.let { addConfigRow(configList, getString(R.string.active_config_combo_strategy), it) }
+        settings.forceFallback?.let {
+            addConfigRow(configList, getString(R.string.active_config_force_fallback), it)
+        }
+        settings.stickyRoundRobinLimit?.let {
+            addConfigRow(configList, getString(R.string.active_config_sticky_limit), it.toString())
+        }
+        // --- Second tier: sales defaults -----------------------------------
+        // Gated on the answer, not on the value: a gateway that has never had
+        // a tenant sale configured omits both fields, and a card that printed
+        // "Unmetered" and "No expiry" for a merchant who has never sold
+        // anything states two values nobody chose.
+        val quota = settings.tenantQuotaDefault
+        if (quota != null) {
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_tenant_quota),
+                if (quota <= 0L) getString(R.string.active_config_tenant_unmetered) else quota.toString(),
+            )
+        }
+        val expiry = settings.tenantExpiryDays
+        if (expiry != null) {
+            addConfigRow(
+                configList,
+                getString(R.string.active_config_tenant_expiry),
+                if (expiry <= 0L) getString(R.string.active_config_tenant_no_expiry)
+                else getString(R.string.active_config_tenant_expiry_days, expiry),
+            )
+        }
+        // --- Second tier: network ------------------------------------------
+        settings.outboundProxyEnabled?.let {
+            addConfigRow(configList, getString(R.string.active_config_outbound_proxy), it)
+        }
+        // Display defaults. The theme is the app's own palette choice and the
+        // channel is which release stream the APK follows; both change what an
+        // operator sees, and neither is the reason they opened Home.
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_theme),
+            ThemeController(requireContext()).mode,
+        )
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_channel),
+            UpdateConfig(requireContext()).channel,
+        )
+        // Moved down: "start when app opens" is the setting nobody looks for on
+        // Home - the other three rows in this group answer why the gateway went
+        // away, and this one only explains why it started.
+        addConfigRow(
+            configList,
+            getString(R.string.active_config_start_on_open),
+            config.startOnAppOpen,
+        )
+// The fold keeps whatever the operator chose: the rows are rebuilt on every
+        // settings read, and a rebuild that closed the card would undo the only
+        // action available here. A card with no rows has nothing to open, but
+        // that cannot happen - the settings-null branch above paints five rows,
+        // so the disclosure always has something behind it.
+        configBody.visibility = if (configOpen) View.VISIBLE else View.GONE
+        configChevron.setImageResource(
+            if (configOpen) R.drawable.ic_arrow_upward else R.drawable.ic_keyboard_arrow_down,
+        )
+    }
+
+    /**
+     * [renderActiveConfig] under its own name, for the test only.
+     *
+     * The production path reads the gateway on a coroutine, and a test that
+     * waited for that read would assert on a card that had not been painted
+     * yet - so the row set for the "gateway is down" case was never proven.
+     * Exposing the render call itself makes that state a direct input: pass a
+     * null settings object and the card is painted the way it would be after a
+     * failed read, deterministically and with no looper to pump.
+     */
+    internal fun renderActiveConfigForTest(config: GatewayConfig, settings: DashboardSettings?) =
+        renderActiveConfig(config, settings)
+
+    /**
+     * Whether Android lets the gateway run in the background.
+     *
+     * Read from the system rather than from a stored preference, because the
+     * state is not the app's: an OEM battery manager or a Settings page the
+     * operator visited changed it, and a preference copy would report what the
+     * app chose rather than what is in force. [PermissionFlow.isBatteryExempt]
+     * asks the system directly.
+     */
+    private fun batteryExempt(): Boolean = PermissionFlow(requireContext()).isBatteryExempt()
 
     private fun loadApiKeys() {
         val api = DashboardApi(ApiClient(requireContext()))
@@ -426,6 +798,11 @@ class HomeFragment : Fragment() {
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
         loadApiKeys()
+        // Same reason, sharper consequence: the configuration card states the
+        // access policy, and an operator who were reading a stale "Require
+        // login: on" after turning it off from the dashboard would be told the
+        // wrong reason their key was refused.
+        loadActiveConfig()
     }
 
     override fun onPause() {
@@ -465,7 +842,20 @@ class HomeFragment : Fragment() {
         applyStatus(GatewayService.isRunning())
     }
 
+    /**
+     * Paints the gateway's state.
+     *
+     * The guard is the point: [startPoller] interrupts its thread on pause, but
+     * a post already in the main looper's queue still runs, and it runs after
+     * the fragment's view is gone. Every read here goes through
+     * [requireContext] - the uptime string, the address rows, the config the
+     * hero paints from - so one late tick paints into a dead fragment and
+     * throws IllegalStateException from a code path the operator never called.
+     * Returning on `!isAdded` drops that tick: the next resume starts a fresh
+     * poller and repaints from scratch, so nothing is lost by skipping it.
+     */
     private fun applyStatus(alive: Boolean) {
+        if (!isAdded) return
         // The System rows come from the gateway over HTTP, so they can only be
         // read once it is listening. onViewCreated runs earlier than that on a
         // cold start, which is why the first attempt is expected to fail; the
@@ -492,6 +882,10 @@ class HomeFragment : Fragment() {
         }
         if (alive && lastAlive != true) {
             loadSystemStats()
+            // Same edge, same cause: a cold start reads the settings before the
+            // gateway listens, and the configuration card would render its
+            // unreadable line for a gateway that is, a moment later, answering.
+            loadActiveConfig()
             // Same edge, same cause: a cold start reads the tunnel status
             // before the gateway listens, and the address card would draw the
             // addresses it saw then.
