@@ -13,16 +13,20 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import android.os.Looper
 /**
- * The two startup triggers, proven at the press and at the broadcast.
- *
- * These are behaviour assertions rather than structural ones. A layout check
- * says the switches exist; this says what they do - that the host starts the
- * gateway when it opens, that turning the setting off leaves it alone, and
- * that the boot broadcast is what wakes the gateway after a reboot. Each of
- * those is a line of wiring that compiles silently when it is missing: the
- * host that never calls start() looks exactly like one that does, until an
- * operator opens the app and finds a dashboard that cannot connect.
- */
+     * The two startup triggers, proven at the press and at the broadcast.
+     *
+     * These are behaviour assertions rather than structural ones. A layout check
+     * says the switches exist; this says what they do - that the host starts the
+     * gateway when it opens, that turning the setting off leaves it alone, and
+     * that the boot broadcast is what wakes the gateway after a reboot. Each of
+     * those is a line of wiring that compiles silently when it is missing: the
+     * host that never calls start() looks exactly like one that does, until an
+     * operator opens the app and finds a dashboard that cannot connect.
+     *
+     * The switches live on Settings now: they are "who starts the gateway",
+     * which is a preference, not "what state is it in", which is Home's
+     * question. The test follows the control, not the screen it remembers.
+     */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StartupTest {
@@ -189,7 +193,7 @@ class StartupTest {
         config.startOnBoot = false
         val controller: ActivityController<androidx.fragment.app.FragmentActivity> =
             Robolectric.buildActivity(androidx.fragment.app.FragmentActivity::class.java).setup()
-        val fragment = HomeFragment()
+        val fragment = SettingsFragment()
         controller.get().supportFragmentManager
             .beginTransaction()
             .add(android.R.id.content, fragment, "home")
@@ -204,6 +208,7 @@ class StartupTest {
         assert(openSwitch != null && bootSwitch != null) {
             "the startup switches are missing from the settings layout"
         }
+        // Settings, not Home: the card moved there, and so did the assertions.
         assert(openSwitch.isChecked) { "the app-open switch should reflect the stored on" }
         assert(!bootSwitch.isChecked) { "the boot switch should reflect the stored off" }
         // The press writes the setting, which is the other half of the

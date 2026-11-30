@@ -74,6 +74,21 @@ class SettingsFragment : Fragment() {
     private lateinit var config: GatewayConfig
     private lateinit var updateConfig: UpdateConfig
 
+    /**
+     * The startup switches and the battery exemption, on the card that moved
+     * here from Home.
+     *
+     * All three answer "who starts the gateway", which is a preference this
+     * screen holds - not "what state is it in", which is Home's question. On
+     * Home they sat under the status hero and read as part of the answer to
+     * "is it up?".
+     */
+    private lateinit var startOnOpenSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var startOnBootSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var batteryExemptStatus: TextView
+    private lateinit var batteryExemptButton: Button
+    private lateinit var permissionFlow: PermissionFlow
+
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
 
@@ -177,6 +192,25 @@ class SettingsFragment : Fragment() {
         // unassigned `root` is an UninitializedPropertyAccessException that
         // takes the whole Settings screen down on open.
         root = view
+        permissionFlow = PermissionFlow(requireContext())
+        startOnOpenSwitch = view.findViewById(R.id.switch_start_on_open)
+        startOnBootSwitch = view.findViewById(R.id.switch_start_on_boot)
+        batteryExemptStatus = view.findViewById(R.id.battery_exempt_status)
+        batteryExemptButton = view.findViewById(R.id.button_battery_exempt)
+        // Each switch writes its own setting on the press and nothing else: the
+        // app-open one takes effect on the next open, the boot one on the next
+        // boot. The listener is set after isChecked so the initial render does
+        // not write back a value the operator never chose.
+        startOnOpenSwitch.isChecked = GatewayConfig(requireContext()).startOnAppOpen
+        startOnBootSwitch.isChecked = GatewayConfig(requireContext()).startOnBoot
+        startOnOpenSwitch.setOnCheckedChangeListener { _, checked ->
+            GatewayConfig(requireContext()).startOnAppOpen = checked
+        }
+        startOnBootSwitch.setOnCheckedChangeListener { _, checked ->
+            GatewayConfig(requireContext()).startOnBoot = checked
+        }
+        batteryExemptButton.setOnClickListener { requestBatteryExemption() }
+        refreshBatteryExemption()
         config = GatewayConfig(requireContext())
         updateConfig = UpdateConfig(requireContext())
 
@@ -381,6 +415,52 @@ class SettingsFragment : Fragment() {
         // desktop can have changed them while this screen was backgrounded, and
         // a stale form saved back would overwrite that change.
         if (::dashboardSettings.isInitialized) dashboardSettings.reload()
+        // Battery exemption is granted in a system dialog that takes the
+        // operator out of this screen, so the state it changed is only
+        // observable on the way back. Reading it here keeps the row honest
+        // after the operator revokes it from system Settings.
+        if (::permissionFlow.isInitialized) refreshBatteryExemption()
+    }
+
+    /**
+     * Sends the operator to the system's battery-exemption dialog.
+     *
+     * Nothing is retried after the dialog: the state is re-read on every
+     * resume, so the row shows the outcome without the app having to track
+     * whether the operator said yes.
+     */
+    private fun requestBatteryExemption() {
+        if (permissionFlow.isBatteryExempt()) {
+            Toast.makeText(requireContext(), R.string.battery_exempt_granted, Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching { startActivity(permissionFlow.batteryExemptIntent()) }
+            .onFailure { openBatterySettings() }
+    }
+
+    /** The app-details Settings page, where the exemption can be granted or revoked. */
+    private fun openBatterySettings() {
+        runCatching { startActivity(permissionFlow.batterySettingsIntent()) }
+            .onFailure {
+                Toast.makeText(requireContext(), R.string.battery_settings_unavailable, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    /**
+     * Reports the current exemption state, which the system owns.
+     *
+     * Read live rather than cached: the operator can revoke it from system
+     * Settings at any time, and a cached "exempt" would have this row promising
+     * the gateway survives while the platform is killing it.
+     */
+    private fun refreshBatteryExemption() {
+        val exempt = permissionFlow.isBatteryExempt()
+        batteryExemptStatus.text = getString(
+            if (exempt) R.string.battery_exempt_granted else R.string.battery_exempt_denied,
+        )
+        batteryExemptButton.setText(
+            if (exempt) R.string.battery_exempt_settings else R.string.battery_exempt_action,
+        )
     }
 
     /**
