@@ -63,42 +63,34 @@ class HomeLayoutTest {
         view.findViewById<View>(R.id.status_dot)
         view.findViewById<TextView>(R.id.status_text)
         view.findViewById<LinearLayout>(R.id.address_list)
-        // The reachability section, included rather than built here: every
-        // view it fills must be present in the inflated home layout, or the
-        // section's own findViewById returns null the moment it attaches.
-        view.findViewById<View>(R.id.reachability)
-        view.findViewById<View>(R.id.cf_dot)
-        view.findViewById<TextView>(R.id.cf_state)
-        view.findViewById<TextView>(R.id.cf_url)
-        view.findViewById<Button>(R.id.button_cf_toggle)
-        view.findViewById<TextView>(R.id.tunnel_error)
-        view.findViewById<Button>(R.id.button_tunnel_repair)
-        view.findViewById<TextView>(R.id.tunnel_local_only_warning)
-        view.findViewById<android.widget.RadioGroup>(R.id.tunnel_mode_group)
-        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_token)
-        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_shortid)
-        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_cfapi)
-        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_cfzone)
-        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_domain)
-        view.findViewById<TextView>(R.id.tunnel_hint)
+        // The tunnel card is not on this screen any more. Every view it fills
+        // is asserted by SettingsLayoutTest instead, which is where the include
+        // now lives: a layout that still carried them here would be a second
+        // tunnel surface on the screen that answers "is it up?".
+        check(view.findViewById<View>(R.id.reachability) == null) {
+            "the tunnel card belongs on Settings"
+        }
+        check(view.findViewById<View>(R.id.field_token) == null) {
+            "the tunnel credential field belongs on Settings"
+        }
     }
 
     /**
      * The readouts come before the controls that act on them, and the
-     * connectors come after both.
+     * diagnostics come after both.
      *
      * The status hero answers "is it up?", then the verbs act on it, then the
-     * addresses this bind produced, then the publishing controls: an operator
-     * reads what is running, acts on it, and only then walks into publishing.
-     * Asserted by position in the inflated tree because that is the claim - the
-     * views existing says nothing about the order the operator meets them in.
+     * addresses this gateway is reachable on: an operator reads what is running,
+     * acts on it, and only then looks at how to reach it. Asserted by position in
+     * the inflated tree because that is the claim - the views existing says
+     * nothing about the order the operator meets them in.
      *
-     * The bind card is not among them any more: "what should the gateway listen
-     * on" is a setting and lives on Settings, next to the test that guards its
-     * order. What stays here is what it produces.
+     * The bind card and the tunnel card are not among them any more: both are
+     * settings, and SettingsLayoutTest guards their order there. What stays here
+     * is what each of them produces.
      */
     @Test
-    fun `status and verbs sit above the addresses, which sit above the connectors`() {
+    fun `status and verbs sit above the addresses, which sit above the diagnostics`() {
         val root = android.view.LayoutInflater.from(themedContext())
             .inflate(R.layout.fragment_home, null) as LinearLayout
         // The root holds one ScrollView; the order that matters is the order of
@@ -107,15 +99,18 @@ class HomeLayoutTest {
         val order = (0 until column.childCount).map { column.getChildAt(it).id }
         val hero = order.indexOf(R.id.hero_card)
         val addresses = order.indexOf(R.id.address_card)
-        val reachability = order.indexOf(R.id.reachability)
-        listOf(hero, addresses, reachability)
+        val diagnostics = order.indexOf(R.id.telemetry_card)
+        listOf(hero, addresses, diagnostics)
             .forEach { check(it >= 0) { "card missing from the home layout" } }
         check(!order.contains(R.id.bind_card)) {
             "the bind card is still on Home; it belongs on Settings"
         }
+        check(!order.contains(R.id.reachability)) {
+            "the tunnel card is still on Home; it belongs on Settings"
+        }
         check(hero in 0 until addresses) { "the status card is below the addresses" }
-        check(addresses in 0 until reachability) {
-            "the addresses are below the connectors"
+        check(addresses in 0 until diagnostics) {
+            "the addresses are below the diagnostics"
         }
         // Inside the hero: both verb buttons are present, Run before Stop, and the
         // copy affordance that used to sit between the status and the verbs is

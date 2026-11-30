@@ -4,6 +4,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.view.ContextThemeWrapper
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +49,30 @@ class SettingsLayoutTest {
         view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(
             R.id.switch_start_on_boot,
         )
+        // The tunnel card, included rather than built here. Every view the
+        // reachability section fills must be present in this layout, or the
+        // section's own findViewById returns null the moment it attaches -
+        // which on this screen is where the include now lives.
+        view.findViewById<View>(R.id.reachability)
+        view.findViewById<View>(R.id.cf_dot)
+        view.findViewById<TextView>(R.id.cf_state)
+        view.findViewById<TextView>(R.id.cf_url)
+        view.findViewById<Button>(R.id.button_cf_toggle)
+        view.findViewById<TextView>(R.id.tunnel_error)
+        view.findViewById<Button>(R.id.button_tunnel_repair)
+        view.findViewById<TextView>(R.id.tunnel_local_only_warning)
+        view.findViewById<android.widget.RadioGroup>(R.id.tunnel_mode_group)
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_token)
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_shortid)
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_cfapi)
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_cfzone)
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.field_domain)
+        view.findViewById<TextView>(R.id.tunnel_hint)
+        // The Tailscale half of the same card: the auth key field and the two
+        // verbs that start and stop the node.
+        view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.ts_key)
+        view.findViewById<Button>(R.id.button_ts_enable)
+        view.findViewById<Button>(R.id.button_ts_disable)
     }
 
 

@@ -258,15 +258,38 @@
                         android:text="@string/action_set_address" />
                 </LinearLayout>
 
-                <!-- Database location. The card whose value decides where every
-                     other setting lives. The gateway's SQLite file, its log and
-                     its token files all sit in this directory, and an operator
-                     moving a database needs to know which folder they are about
+                <!--
+                     Publishing & Tunnels. How the gateway gets published, and
+                     the credentials that decide it: the Cloudflare quick or
+                     named tunnel, its API/zone/domain triple, and the embedded
+                     Tailscale node's auth key. Moved here from Home because
+                     every control on this card is a setting - which tunnel
+                     shape to run and what to run it with - and Home's question
+                     is "is it up", not "who can reach it".
+
+                     The addresses this produces are still listed on Home, in
+                     the Addresses card. That card reads the status this section
+                     publishes, so Home still reports which of these are live;
+                     what it no longer carries is the controls that change them.
+                  -->
+                <include
+                    android:id="@+id/reachability"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    layout="@layout/view_reachability" />
+
+                <!-- Database location. The card whose value decides where every other
+                     setting lives - the gateway's SQLite file, its log and its
+                     token files all sit in this directory - so an operator
+                     moving a database needs to see which folder they are about
                      to move before they change the password that guards it. Rows
                      are built by SettingsFragment.buildDataDirRows() and added
                      into data_dir_list; a location is never replaced silently,
-                     so the operator can see and switch back to the one they
-                     used before. -->
+                     so the operator can see and switch back to the one they used
+                     before. It sits below the tunnel card because the tunnels
+                     are the more urgent read on a first setup: a gateway nobody
+                     can reach is not helped by knowing where its data lives. -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

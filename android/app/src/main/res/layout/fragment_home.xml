@@ -189,31 +189,12 @@
 
 
             <!--
-              Publishing & Tunnels.
-              How the gateway gets published. The whole tunnel surface lives
-              here rather than behind its own drawer row: the operator arrives
-              on Home to find the gateway's address, and publishing it is the
-              same job - a separate screen would have meant reading an address
-              above and walking to another screen to change it.
+              Publishing & Tunnels moved to Settings, with the rest of the
+              publishing controls: every field and button on that card is a
+              setting - which tunnel shape to run and what to run it with. The
+              addresses it produces are still listed in the Addresses card above,
+              read from the status the tunnel section publishes.
             -->
-            <!--
-              12dp, the same step the rest of this screen uses between cards
-              (Addresses -> Tunnels is 12dp). A larger gap here made the tunnel
-              block read as a separate group rather than the next card in the
-              same list.
-
-              layout_width/height are REQUIRED on an <include> tag, not
-              decoration: Android applies the tag's own android:layout_*
-              attributes only when both dimensions are declared. Without them
-              the marginTop below is silently dropped and the included card
-              sits flush against the card above it.
-            -->
-            <include
-                android:id="@+id/reachability"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                layout="@layout/view_reachability" />
             <!--
               Host Diagnostics - the numbers the dashboard has no route for.
               RSS, CPU and PID are read from the child process this app

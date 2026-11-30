@@ -1,8 +1,6 @@
 package go.ninerouter.app
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.result.contract.ActivityResultContracts
-import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -66,13 +64,16 @@ class HomeFragment : Fragment() {
     private lateinit var telemetryList: LinearLayout
 
     /**
-     * The reachability section, and the address list above it. Two fields
-     * rather than one because the address list is owned by this screen's own
-     * lifecycle: it is redrawn from the same status read that drives the
-     * connectors, and a section that owned it would have to be re-created to
-     * be re-pointed.
+     * Reads the publisher's state straight from the gateway, for the address
+     * rows on this screen's own card.
+     *
+     * The tunnel card that owns the connectors' controls lives on Settings, so
+     * Home cannot ask it for status - a screen that borrowed another screen's
+     * object would be down whenever Settings had never been opened. Reading the
+     * gateway is what keeps this card correct on a cold start.
      */
-    private lateinit var reachability: ReachabilitySection
+    private val tunnelApi by lazy { TunnelApiClient(requireContext()) }
+
     private lateinit var addressList: LinearLayout
     /**
      * The status poller, kept as a field so [onPause] can interrupt it.
@@ -152,44 +153,7 @@ class HomeFragment : Fragment() {
         addSystemRow(telemetryList, getString(R.string.telemetry_go_runtime), BuildConfig.GATEWAY_VERSION)
         addSystemRow(telemetryList, getString(R.string.telemetry_sqlite), "modernc.org/sqlite")
         addSystemRow(telemetryList, getString(R.string.telemetry_abi), telemetry.abi())
-        reachability = ReachabilitySection(
-            requireActivity(),
-            lifecycleScope,
-            view.findViewById(R.id.reachability),
-            BackupLaunchers,
-            // The tailscale probe answers after the first draw, so the address
-            // card has to be redrawn when it lands. Without this the Tailnet
-            // row could not appear until something else repainted the screen.
-            onAddressesChanged = { renderAddresses(GatewayConfig(requireContext())) },
-        )
-        reachability.attach()
         return view
-    }
-    /**
-     * The document pickers the reachability section's export/import offer.
-     *
-     * Registered as fragment properties, not inside the view, because a
-     * launcher registered after the fragment is created throws; and held
-     * here rather than on the section because a fragment is the thing that
-     * gets its own answer back from a result-returning intent - an activity
-     * launch would answer the activity, which does not forward to this
-     * screen. The section holds the pickers' contract and nothing more.
-     */
-    private val BackupLaunchers = object : ReachabilitySection.BackupLaunchers {
-        private val createExport =
-            registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-                (reachability as? ReachabilitySection)?.onExportPicked(uri)
-            }
-        private val openImport =
-            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                (reachability as? ReachabilitySection)?.onImportPicked(uri)
-            }
-        override fun createExport(onResult: (Uri?) -> Unit) {
-            createExport.launch("9router-tunnel-backup.json")
-        }
-        override fun openImport(onResult: (Uri?) -> Unit) {
-            openImport.launch(arrayOf("application/json", "text/plain"))
-        }
     }
 
     /**
@@ -457,7 +421,7 @@ class HomeFragment : Fragment() {
         // Re-read on every resume: the connector can be started or stopped from
         // the dashboard, and an address that was published while this screen
         // was in the background is the one thing here that must not be stale.
-        reachability.refresh()
+        renderAddresses(GatewayConfig(requireContext()))
         // A key can be minted or revoked from the dashboard while this screen
         // is in the background, so the list is re-read from the gateway rather
         // than trusted from what this screen last drew.
@@ -519,21 +483,19 @@ class HomeFragment : Fragment() {
         // a value that is almost always identical.
         if (alive && SystemClock.elapsedRealtime() - lastTailscaleProbeAt > 15_000L) {
             lastTailscaleProbeAt = SystemClock.elapsedRealtime()
-            // autoStart = false: this is a read. Creating a tunnel from a
-            // status poll would publish the gateway without being asked.
-            reachability.refresh(autoStart = false)
+            // The publisher rows on the address card are read here, not from
+            // the tunnel card: the controls live on Settings now, and this
+            // screen reads the gateway directly so a connector the dashboard
+            // or the watchdog changed is not stale on a card that answers
+            // "where can I reach it".
+            renderAddresses(GatewayConfig(requireContext()))
         }
         if (alive && lastAlive != true) {
             loadSystemStats()
             // Same edge, same cause: a cold start reads the tunnel status
-            // before the gateway listens, so the section renders "did not
-            // answer" and a stopped connector, and nothing overwrote it for as
-            // long as the screen stayed open. A tunnel that the dashboard or
-            // the auto-start had already brought up then showed as off over a
-            // live public URL. `autoStart = false` keeps this a read: the
-            // operator asked to see the state, not to have a tunnel created
-            // during a status poll.
-            reachability.refresh(autoStart = false)
+            // before the gateway listens, and the address card would draw the
+            // addresses it saw then.
+            renderAddresses(GatewayConfig(requireContext()))
         }
         lastAlive = alive
         statusDot.setBackgroundResource(
@@ -592,39 +554,68 @@ class HomeFragment : Fragment() {
      * not drawn, because a dash would read as a zero.
      */
     private fun renderAddresses(config: GatewayConfig) {
-        // Called from the status poll as well as from the connector callbacks,
-        // so the row set is compared before rebuilding: removeAllViews on
-        // every tick would throw away and re-inflate three rows per second for
-        // a list that changes maybe twice a session.
-        val status = reachability.lastStatus
-        val cloudflare = if (status.live) status.address else ""
-        val tailnet = reachability.tailscaleUrl
-        val signature = listOf(
-            config.dashboardUrl().bareHost(),
-            config.reachableFromNetwork().bareHost(),
-            cloudflare,
-            tailnet,
-        ).joinToString("|")
-        if (signature == lastAddressSignature) return
-        lastAddressSignature = signature
-        addressList.removeAllViews()
-        addAddressRow(addressList, R.string.address_kind_this_device, config.dashboardUrl().bareHost())
-        addAddressRow(addressList, R.string.address_kind_same_network, config.reachableFromNetwork().bareHost())
-        // Two connectors can be up at once - a Cloudflare tunnel and an
-        // embedded Tailscale node do not exclude each other - and they are
-        // reached from different places. Folding both into one "Internet" row
-        // showed one of the two addresses and silently dropped the other, so
-        // each gets its own row and each is labelled with where it works from.
-        // Neither when both are down: a row is an address that exists, and the
-        // fallback that used to sit here printed a dead alias as if the
-        // gateway were reachable from the internet.
-        addAddressRow(addressList, R.string.address_kind_internet, cloudflare.bareHost())
-        addAddressRow(addressList, R.string.address_kind_tailnet, tailnet.bareHost())
-        // The count in the card header answers "how many ways in are there"
-        // without reading the rows, and a card with none says so rather than
-        // showing an empty header.
-        val count = addressList.childCount
-        addressCount.text = resources.getQuantityString(R.plurals.address_active_count, count, count)
+        // The publisher rows are read off the main thread and redrawn when they
+        // land: two calls, so the card's first paint carries only the addresses
+        // that need no connector rather than waiting on both.
+        readPublisherStatus { (cloudflare, tailnet) ->
+            // Called from the status poll as well as from the publisher read, so
+            // the row set is compared before rebuilding: removeAllViews on every
+            // tick would throw away and re-inflate three rows per second for a
+            // list that changes maybe twice a session.
+            val signature = listOf(
+                config.dashboardUrl().bareHost(),
+                config.reachableFromNetwork().bareHost(),
+                cloudflare,
+                tailnet,
+            ).joinToString("|")
+            if (signature == lastAddressSignature) return@readPublisherStatus
+            lastAddressSignature = signature
+            addressList.removeAllViews()
+            addAddressRow(addressList, R.string.address_kind_this_device, config.dashboardUrl().bareHost())
+            addAddressRow(addressList, R.string.address_kind_same_network, config.reachableFromNetwork().bareHost())
+            // Two connectors can be up at once - a Cloudflare tunnel and an
+            // embedded Tailscale node do not exclude each other - and they are
+            // reached from different places. Folding both into one "Internet"
+            // row showed one of the two addresses and silently dropped the
+            // other, so each gets its own row and each is labelled with where it
+            // works from. Neither when both are down: a row is an address that
+            // exists, and the fallback that used to sit here printed a dead
+            // alias as if the gateway were reachable from the internet.
+            addAddressRow(addressList, R.string.address_kind_internet, cloudflare.bareHost())
+            addAddressRow(addressList, R.string.address_kind_tailnet, tailnet.bareHost())
+            // The count in the card header answers "how many ways in are there"
+            // without reading the rows, and a card with none says so rather than
+            // showing an empty header.
+            val count = addressList.childCount
+            addressCount.text = resources.getQuantityString(R.plurals.address_active_count, count, count)
+        }
+    }
+
+    /**
+     * The publisher's addresses, read for the rows on the address card only.
+     *
+     * The tunnel card that owns these connectors' controls lives on Settings;
+     * Home keeps the read because "which addresses can I reach the gateway on"
+     * is the question this screen answers, and the tunnel addresses are part of
+     * that answer. Read straight from the gateway rather than from the Settings
+     * section: a status Home needed but did not own would be a second tunnel
+     * surface to keep in step.
+     *
+     * Two calls, because the gateway keeps them apart: `status` for the
+     * Cloudflare tunnel, `tailscaleCheck` for the embedded node. The node's URL
+     * is not on the tunnel object, and reading only one would drop an address
+     * that does work.
+     */
+    private fun readPublisherStatus(block: (Pair<String, String>) -> Unit) {
+        lifecycleScope.launch {
+            val status = runCatching { tunnelApi.status() }.getOrNull()
+            val cloudflare = if (status?.live == true) status.address.orEmpty() else ""
+            val tailnet = runCatching { tunnelApi.tailscaleCheck() }
+                .getOrNull()
+                ?.tunnelUrl
+                .orEmpty()
+            block(cloudflare to tailnet)
+        }
     }
     /** Drops the scheme so a row stays one line and stays monospace. */
     private fun String.bareHost(): String = removePrefix("https://").removePrefix("http://").removeSuffix("/")

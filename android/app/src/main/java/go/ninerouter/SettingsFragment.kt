@@ -103,6 +103,17 @@ class SettingsFragment : Fragment() {
     private lateinit var validationText: TextView
     private lateinit var bindPortPill: TextView
 
+    /**
+     * The publishing & tunnels section, moved here from Home.
+     *
+     * Kept as one object rather than split into its two halves: the card's
+     * controls and the status it publishes are the same read on the same
+     * lifecycle, and Home's Addresses card still reads [ReachabilitySection.
+     * lastStatus] and `tailscaleUrl` from it - so this is a move of the
+     * *controls*, not a second tunnel surface.
+     */
+    private lateinit var reachability: ReachabilitySection
+
     private lateinit var dataDirList: LinearLayout
     private lateinit var addDataDirButton: Button
 
@@ -130,6 +141,32 @@ class SettingsFragment : Fragment() {
      * cleared either way so a later export is not followed by a stale removal.
      */
     private var pendingExportRemove: DataDirEntry? = null
+
+    /**
+     * The document pickers the tunnel card's export/import offer.
+     *
+     * Registered as fragment properties, not inside the view, because a
+     * launcher registered after the fragment is created throws; and held
+     * here rather than on the section because a fragment is the thing that
+     * gets its own answer back from a result-returning intent. The section
+     * holds the pickers' contract and nothing more.
+     */
+    private val tunnelBackupLaunchers = object : ReachabilitySection.BackupLaunchers {
+        private val createExport =
+            registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                reachability.onExportPicked(uri)
+            }
+        private val openImport =
+            registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                reachability.onImportPicked(uri)
+            }
+        override fun createExport(onResult: (Uri?) -> Unit) {
+            createExport.launch("9router-tunnel-backup.json")
+        }
+        override fun openImport(onResult: (Uri?) -> Unit) {
+            openImport.launch(arrayOf("application/json", "text/plain"))
+        }
+    }
 
     /**
      * The folder picker for the database location.
@@ -247,6 +284,13 @@ class SettingsFragment : Fragment() {
         // serving on the old port until it is restarted, and the toast says so.
         saveButton.setOnClickListener { save() }
         refreshValidation()
+        reachability = ReachabilitySection(
+            requireActivity(),
+            lifecycleScope,
+            view.findViewById(R.id.reachability),
+            tunnelBackupLaunchers,
+        )
+        reachability.attach()
         config = GatewayConfig(requireContext())
         updateConfig = UpdateConfig(requireContext())
 
@@ -522,6 +566,12 @@ class SettingsFragment : Fragment() {
         // observable on the way back. Reading it here keeps the row honest
         // after the operator revokes it from system Settings.
         if (::permissionFlow.isInitialized) refreshBatteryExemption()
+        // The connectors can be started or stopped from the dashboard or by
+        // the gateway's own watchdog while this screen is backgrounded, and a
+        // card that kept showing what it saw at open would let an operator
+        // save a credential that was already live. A read, not a start: the
+        // pickers are what create a tunnel here.
+        reachability.refresh()
     }
 
     /**
